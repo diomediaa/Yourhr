@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Вакансии</title>
+
+<style>
+body {
+    font-family: Arial;
+    margin: 20px;
+    background: #f4f6f9;
+}
+
+h1 {
+    text-align: center;
+}
+
+.controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+input, select, button {
+    padding: 8px;
+    border: 1px solid #ccc;
+    border-radius: 6px;
+}
+
+button {
+    cursor: pointer;
+    background: #007bff;
+    color: white;
+    border: none;
+}
+
+button:hover {
+    background: #0056b3;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+th, td {
+    padding: 10px;
+    border-bottom: 1px solid #ddd;
+    text-align: left;
+}
+
+th {
+    background: #2c3e50;
+    color: white;
+    cursor: pointer;
+}
+
+tr:hover {
+    background: #f1f1f1;
+}
+
+a {
+    color: #007bff;
+    text-decoration: none;
+}
+
+a:hover {
+    text-decoration: underline;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Вакансии</h1>
+
+<div class="controls">
+    <input type="text" id="search" placeholder="Поиск по названию...">
+
+    <select id="companyFilter">
+        <option value="">Все компании</option>
+    </select>
+
+    <input type="number" id="minSalary" placeholder="Мин зарплата">
+    <input type="number" id="maxSalary" placeholder="Макс зарплата">
+
+    <button onclick="sortBySalary()">Сортировать по зарплате</button>
+</div>
+
+<table>
+    <thead>
+        <tr>
+            <th>Компания</th>
+            <th>Должность</th>
+            <th>Зарплата</th>
+            <th>Ссылка</th>
+        </tr>
+    </thead>
+    <tbody id="tableBody"></tbody>
+</table>
+
+<script>
+let data = [];
+
+async function loadCSV() {
+    const response = await fetch("vacancies.csv");
+    const text = await response.text();
+
+    const rows = text.split("\n").slice(1);
+
+    data = rows.map(row => {
+        const cols = row.split(",");
+
+        return {
+            title: cols[0]?.trim(),
+            company: cols[1]?.trim(),
+            salary: cols[2]?.trim(),
+            link: cols[3]?.trim()
+        };
+    }).filter(v => v.title);
+
+    fillCompanies();
+    renderTable(data);
+}
+
+function fillCompanies() {
+    const select = document.getElementById("companyFilter");
+    const companies = [...new Set(data.map(v => v.company))];
+
+    companies.forEach(c => {
+        const option = document.createElement("option");
+        option.value = c;
+        option.textContent = c;
+        select.appendChild(option);
+    });
+}
+
+function extractSalary(salary) {
+    if (!salary) return 0;
+    const numbers = salary.replace(/\s/g, "").match(/\d+/g);
+    if (!numbers) return 0;
+    return parseInt(numbers[0]);
+}
+
+function renderTable(dataset) {
+    const tbody = document.getElementById("tableBody");
+    tbody.innerHTML = "";
+
+    dataset.forEach(v => {
+        const row = `
+            <tr>
+                <td>${v.company}</td>
+                <td>${v.title}</td>
+                <td>${v.salary}</td>
+                <td><a href="${v.link}" target="_blank">Открыть</a></td>
+            </tr>
+        `;
+        tbody.innerHTML += row;
+    });
+}
+
+function filterData() {
+    const search = document.getElementById("search").value.toLowerCase();
+    const company = document.getElementById("companyFilter").value;
+    const minSalary = document.getElementById("minSalary").value;
+    const maxSalary = document.getElementById("maxSalary").value;
+
+    const filtered = data.filter(v => {
+        const salary = extractSalary(v.salary);
+
+        return (
+            v.title.toLowerCase().includes(search) &&
+            (company === "" || v.company === company) &&
+            (minSalary === "" || salary >= minSalary) &&
+            (maxSalary === "" || salary <= maxSalary)
+        );
+    });
+
+    renderTable(filtered);
+}
+
+function sortBySalary() {
+    data.sort((a, b) => extractSalary(b.salary) - extractSalary(a.salary));
+    filterData();
+}
+
+document.getElementById("search").addEventListener("input", filterData);
+document.getElementById("companyFilter").addEventListener("change", filterData);
+document.getElementById("minSalary").addEventListener("input", filterData);
+document.getElementById("maxSalary").addEventListener("input", filterData);
+
+loadCSV();
+</script>
+
+</body>
+</html>
