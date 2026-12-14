@@ -42,7 +42,7 @@ BS_PARSER = ensure_lxml()
 # Константы
 VACANCY_URL_RE = re.compile(r"/vacancy/(\d+)")
 
-BATCH_SIZE = None        # страховка: максимум вакансий в пачке (None = без лимита)
+BATCH_SIZE = 50       # страховка: максимум вакансий в пачке (None = без лимита)
 MAX_SEARCH_PAGES = 5  # сколько страниц выдачи обходим за один прогон
 MAX_BROWSERS = 10     # сколько Хромов работают одновременно
 TABS_PER_WINDOW = 5   # сколько вкладок каждый Хром держит открытыми за раз
@@ -736,4 +736,3 @@ def get_vacancies_selenium():
 if __name__ == "__main__":
     create_database()
     get_vacancies_selenium()
-
