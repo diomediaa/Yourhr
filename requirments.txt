@@ -3,3 +3,7 @@ selenium>=4.20
 beautifulsoup4>=4.12
 lxml>=4.9
 --parser.py
+app.py--
+fastapi
+uvicorn[standard]
+--app.py
