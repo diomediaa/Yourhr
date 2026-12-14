@@ -1,4 +1,3 @@
-//
 # -*- coding: utf-8 -*-
 """
 Точка входа HR-системы: FastAPI-сервер поверх CSV с вакансиями.
@@ -7,12 +6,15 @@
 """
 
 import csv
-import os
 import re
+import os
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Query
 from typing import Optional
 
-CSV_PATH = "vacancies.csv"
+load_dotenv()
+
+CSV_PATH = os.getenv("CSV_PATH", "vacancies.csv")
 
 # Названия колонок в CSV (как у тебя в файле)
 COLS = {
@@ -99,7 +101,7 @@ def list_vacancies(
     q: Optional[str] = Query(None, description="поиск по названию"),
     company: Optional[str] = Query(None, description="фильтр по компании"),
     salary_from: Optional[int] = Query(None, description="минимальная зарплата"),
-    limit: int = Query(50, ge=1, le=2000),
+    limit: int = Query(50, ge=1, le=500),
     offset: int = Query(0, ge=0),
 ):
     """Список вакансий с фильтрами. Пример: /vacancies?q=Python&company=Тензор"""
