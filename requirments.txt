@@ -1,9 +1,10 @@
-parser.py--
+#parser.py--
 selenium>=4.20
 beautifulsoup4>=4.12
 lxml>=4.9
---parser.py
-app.py--
+python-dotenv
+#app.py--
 fastapi
 uvicorn[standard]
---app.py
+python-dotenv
+
