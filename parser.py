@@ -1,5 +1,7 @@
 # -*- coding: utf-8 -*-
+# перед запуском в консоль ввести pip install -r requirments.txt
 import re
+import os
 import json
 import sys
 import time
@@ -18,6 +20,14 @@ from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
 from db import create_database, DB_NAME
 from failed_handler import write_failed_links, retry_failed, load_failed_links
+from dotenv import load_dotenv
+
+load_dotenv()
+
+def env_int(name, default=None):
+    """Читает переменную из .env и возвращает число; пусто или строки нет — дефолт."""
+    raw = os.getenv(name)
+    return int(raw) if raw else default
 
 
 def ensure_lxml():
@@ -42,19 +52,19 @@ BS_PARSER = ensure_lxml()
 # Константы
 VACANCY_URL_RE = re.compile(r"/vacancy/(\d+)")
 
-BATCH_SIZE = 50       # страховка: максимум вакансий в пачке (None = без лимита)
-MAX_SEARCH_PAGES = 5  # сколько страниц выдачи обходим за один прогон
-MAX_BROWSERS = 10     # сколько Хромов работают одновременно
-TABS_PER_WINDOW = 5   # сколько вкладок каждый Хром держит открытыми за раз
+BATCH_SIZE = env_int("BATCH_SIZE")       # страховка: максимум вакансий в пачке (пусто = без лимита)
+MAX_SEARCH_PAGES = env_int("MAX_SEARCH_PAGES", 5)   # сколько страниц выдачи обходим за один прогон
+MAX_BROWSERS = env_int("MAX_BROWSERS", 10)      # сколько Хромов работают одновременно
+TABS_PER_WINDOW = env_int("TABS_PER_WINDOW", 5)    # сколько вкладок каждый Хром держит открытыми за раз
 
-PAGE_LOAD_TIMEOUT = 60   # потолок загрузки одной страницы (вместо 300 сек по умолчанию)
-SCRIPT_TIMEOUT = 30      # страховка на JS-скрипты
+PAGE_LOAD_TIMEOUT = env_int("PAGE_LOAD_TIMEOUT", 60)  # потолок загрузки одной страницы (вместо 300 сек по умолчанию)
+SCRIPT_TIMEOUT = env_int("SCRIPT_TIMEOUT", 30)     # страховка на JS-скрипты
 
 # Плавающие таймауты (секунды)
-PAGE_TIMEOUT_MIN = 20     # спокойное время: признаём провал быстро
-PAGE_TIMEOUT_MAX = 60     # потолок: мёртвая страница не висит вечно
-SKILL_TIMEOUT_MIN = 8
-SKILL_TIMEOUT_MAX = 20
+PAGE_TIMEOUT_MIN = env_int("PAGE_TIMEOUT_MIN", 20)    # спокойное время: признаём провал быстро
+PAGE_TIMEOUT_MAX = env_int("PAGE_TIMEOUT_MAX", 60)    # потолок: мёртвая страница не висит вечно
+SKILL_TIMEOUT_MIN = env_int("SKILL_TIMEOUT_MIN", 8)
+SKILL_TIMEOUT_MAX = env_int("SKILL_TIMEOUT_MAX", 20)
 
 # Счётчики прогона: увеличиваются из разных потоков, поэтому под Lock
 RUN_STATS = {
