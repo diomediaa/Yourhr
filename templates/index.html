@@ -1,1 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101a36">
+  <meta name="description" content="YourHR — поиск вакансий и подбор работы по навыкам.">
+  <title>YourHR — вакансии и карьера</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../static/style.css">
+  <script defer src="../static/app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#vacancies" aria-label="YourHR — главная" data-view-link="vacancies">
+        <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+        <span>Your<span class="brand-accent">HR</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Главная навигация">
+        <button class="nav-link active" data-view-link="vacancies">Вакансии</button>
+        <button class="nav-link" data-view-link="companies">Компании</button>
+        <button class="nav-link" data-view-link="ranking">Топ компаний</button>
+        <button class="nav-link" data-view-link="favorites">Избранное <span class="nav-count" id="favoriteCount">0</span></button>
+      </nav>
+      <div class="topbar-actions">
+        <button class="profile-shortcut" id="profileShortcut">
+          <span class="avatar" id="headerAvatar">М</span>
+          <span class="profile-shortcut-text" id="headerProfileName">Мой профиль</span>
+        </button>
+        <button class="menu-toggle" id="menuToggle" aria-label="Открыть меню" aria-expanded="false"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
 
+  <main class="page-shell">
+    <section class="hero" id="hero">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="eyebrow-dot"></span> Карьера начинается с понимания своих навыков</div>
+        <h1>Найди работу,<br><span>которая подходит тебе</span></h1>
+        <p>Собирай подходящие вакансии в одном месте, сравнивай требования и сохраняй интересные предложения.</p>
+        <div class="hero-actions">
+          <button class="button button-primary" data-view-link="vacancies">Смотреть вакансии <span aria-hidden="true">↗</span></button>
+          <button class="button button-quiet" data-view-link="profile">Заполнить профиль</button>
+        </div>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="art-orbit orbit-one"></div><div class="art-orbit orbit-two"></div>
+        <div class="art-card art-card-main">
+          <div class="art-card-top"><span class="art-pill">Подбор по навыкам</span><span class="art-star">✦</span></div>
+          <div class="art-role-line"></div><div class="art-company-line"></div>
+          <div class="art-match"><div class="match-ring"><b>86</b><small>%</small></div><div><strong>Хорошее совпадение</strong><span>Навыки соответствуют требованиям</span></div></div>
+          <div class="art-tags"><i>Python</i><i>SQL</i><i>API</i></div>
+        </div>
+        <div class="art-float art-float-top"><span>✦</span> Твоя следующая возможность</div>
+        <div class="art-float art-float-bottom"><span class="float-check">✓</span> Навыки имеют значение</div>
+      </div>
+      <div class="hero-glow"></div>
+    </section>
+
+    <section class="quick-stats" aria-label="Статистика вакансий">
+      <div class="quick-stat"><span class="stat-icon stat-violet">▤</span><div><strong id="statVacancies">—</strong><span>вакансий загружено</span></div></div>
+      <div class="quick-stat"><span class="stat-icon stat-blue">◈</span><div><strong id="statCompanies">—</strong><span>компаний в подборке</span></div></div>
+      <div class="quick-stat"><span class="stat-icon stat-green">✓</span><div><strong id="statWithSalary">—</strong><span>вакансий с зарплатой</span></div></div>
+      <div class="quick-stat stat-source"><span class="source-indicator" id="sourceIndicator"></span><div><strong id="sourceLabel">Загрузка данных</strong><span id="sourceDescription">Проверяем подключение к API</span></div></div>
+    </section>
+
+    <div class="notice notice-info" id="dataNotice" role="status" hidden></div>
+    <section class="salary-stats-panel" aria-label="Статистика зарплат">
+      <div class="salary-stats-heading"><h2>Статистика зарплат</h2><p>Показатели рассчитаны сервером по вакансиям с указанной оплатой.</p></div>
+      <div class="salary-stats-grid" id="salaryStatsPanel"><p class="salary-stats-empty">Загружаем статистику…</p></div>
+    </section>
+
+    <section class="view active" id="view-vacancies" aria-labelledby="vacanciesTitle">
+      <div class="section-heading">
+        <div><div class="eyebrow eyebrow-dark">Подборка для тебя</div><h2 id="vacanciesTitle">Актуальные вакансии</h2><p>Ищи по названию, компании и доступным условиям.</p></div>
+        <div class="heading-side"><span class="results-count" id="resultsCount">Загрузка…</span><button class="button button-outline button-small" id="refreshButton">↻ Обновить</button></div>
+      </div>
+      <div class="filter-panel">
+        <label class="search-box"><span class="search-symbol">⌕</span><input id="searchInput" type="search" placeholder="Должность, компания или навык" autocomplete="off"><kbd>⌘ K</kbd></label>
+        <label class="filter-control"><span>Компания</span><select id="companyFilter"><option value="">Все компании</option></select></label>
+        <label class="filter-control salary-filter"><span>Зарплата от, ₽</span><input id="salaryFilter" type="number" min="0" step="10000" placeholder="Неважно"></label>
+        <label class="filter-control"><span>Сортировка</span><select id="sortSelect"><option value="default">По релевантности</option><option value="salary-desc">Сначала выше зарплата</option><option value="salary-asc">Сначала ниже зарплата</option><option value="title">По названию</option></select></label>
+        <button class="filter-reset" id="resetFilters">Сбросить</button>
+      </div>
+      <div class="filter-meta"><span id="filterSummary">Все доступные вакансии</span><span class="data-hint">Совпадение рассчитывается, если API передаёт навыки вакансии</span></div>
+      <div class="vacancy-grid" id="vacancyGrid"><div class="loading-state"><span class="spinner"></span><p>Загружаем вакансии…</p></div></div>
+      <div class="pagination-row" id="paginationRow" hidden><button class="button button-outline" id="showMoreButton">Показать ещё</button></div>
+    </section>
+
+    <section class="view" id="view-companies" aria-labelledby="companiesTitle">
+      <div class="section-heading"><div><div class="eyebrow eyebrow-dark">Работодатели</div><h2 id="companiesTitle">Компании</h2><p>Компании, представленные в загруженной подборке вакансий.</p></div><span class="results-count" id="companyResultsCount"></span></div>
+      <label class="search-box company-search"><span class="search-symbol">⌕</span><input id="companySearch" type="search" placeholder="Найти компанию"></label>
+      <div class="company-grid" id="companyGrid"></div>
+    </section>
+
+    <section class="view" id="view-ranking" aria-labelledby="rankingTitle">
+      <div class="section-heading"><div><div class="eyebrow eyebrow-dark">Обзор работодателей</div><h2 id="rankingTitle">Топ компаний</h2><p>Рейтинг сформирован по количеству вакансий в текущей подборке.</p></div></div>
+      <div class="ranking-panel" id="rankingList"></div>
+      <p class="footnote">Рейтинг отражает только число вакансий, полученных от текущего источника. Он не является оценкой качества работодателя.</p>
+    </section>
+
+    <section class="view" id="view-favorites" aria-labelledby="favoritesTitle">
+      <div class="section-heading"><div><div class="eyebrow eyebrow-dark">Сохранённые предложения</div><h2 id="favoritesTitle">Избранное</h2><p>Вакансии, к которым можно вернуться позже.</p></div></div>
+      <div class="vacancy-grid" id="favoriteGrid"></div>
+    </section>
+
+    <section class="view" id="view-profile" aria-labelledby="profileTitle">
+      <div class="section-heading"><div><div class="eyebrow eyebrow-dark">Персональные настройки</div><h2 id="profileTitle">Мой профиль</h2><p>Добавь навыки, чтобы сравнивать их с требованиями вакансий.</p></div></div>
+      <div class="profile-layout">
+        <form class="profile-card" id="profileForm">
+          <div class="profile-card-title"><span class="large-avatar" id="profileAvatar">М</span><div><h3>Личные данные</h3><p>Информация хранится в этом браузере.</p></div></div>
+          <label class="form-field"><span>Имя</span><input id="profileName" name="name" type="text" placeholder="Как к тебе обращаться"></label>
+          <label class="form-field"><span>Электронная почта</span><input id="profileEmail" name="email" type="email" placeholder="name@example.com"></label>
+          <label class="form-field"><span>Желаемая должность</span><input id="profileRole" name="role" type="text" placeholder="Например, Python-разработчик"></label>
+          <label class="form-field"><span>Предпочитаемый формат</span><select id="profileFormat" name="format"><option value="Не важно">Не важно</option><option value="Удалённо">Удалённо</option><option value="Гибрид">Гибрид</option><option value="В офисе">В офисе</option></select></label>
+          <button class="button button-primary" type="submit">Сохранить профиль</button>
+          <p class="form-feedback" id="profileFeedback" aria-live="polite"></p>
+        </form>
+        <div class="profile-card skills-card">
+          <div class="profile-card-title"><div><h3>Мои навыки</h3><p>Указывай технологии и компетенции, которыми владеешь.</p></div></div>
+          <form class="add-skill-form" id="addSkillForm"><input id="skillInput" type="text" placeholder="Например, Python" maxlength="40"><button class="button button-primary" type="submit">Добавить</button></form>
+          <div class="skill-list" id="profileSkills"><span class="empty-skill-note">Пока навыки не добавлены.</span></div>
+          <div class="match-explainer"><span>✦</span><p>Когда парсер будет передавать навыки вакансий через API, YourHR сможет показывать процент совпадения с твоим профилем.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="view detail-view" id="view-detail" aria-labelledby="detailTitle">
+      <button class="back-link" id="backToVacancies">← Вернуться к вакансиям</button>
+      <div id="vacancyDetail"></div>
+    </section>
+
+    <footer class="footer"><a class="brand footer-brand" href="#vacancies" data-view-link="vacancies"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>Your<span class="brand-accent">HR</span></span></a><span>Сервис поиска работы и подбора по компетенциям</span><span class="footer-year">YourHR · 2026</span></footer>
+  </main>
+
+  <dialog class="auth-dialog" id="authDialog">
+    <form method="dialog" class="dialog-close-form"><button class="dialog-close" aria-label="Закрыть">×</button></form>
+    <div class="dialog-mark"><span class="brand-mark"><span></span><span></span><span></span></span></div>
+    <h2>Добро пожаловать в YourHR</h2>
+    <p>Серверная регистрация пока не подключена. Можно продолжить в демонстрационном режиме и сохранить профиль в браузере.</p>
+    <form id="demoAuthForm"><label class="form-field"><span>Как тебя зовут</span><input id="authName" type="text" required placeholder="Имя"></label><label class="form-field"><span>Электронная почта</span><input id="authEmail" type="email" required placeholder="name@example.com"></label><button class="button button-primary button-wide" type="submit">Продолжить</button></form>
+    <small>Данные не отправляются на сервер и сохраняются только локально.</small>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
