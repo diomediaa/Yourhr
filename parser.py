@@ -57,6 +57,16 @@ MAX_SEARCH_PAGES = env_int("MAX_SEARCH_PAGES", 5)   # сколько стран�
 MAX_BROWSERS = env_int("MAX_BROWSERS", 10)      # сколько Хромов работают одновременно
 TABS_PER_WINDOW = env_int("TABS_PER_WINDOW", 5)    # сколько вкладок каждый Хром держит открытыми за раз
 
+# Шаблон поисковой ссылки hh.ru: берётся из env.example,
+# {page} — номер страницы выдачи, подставляется при обходе
+SEARCH_URL = os.getenv(
+    "HH_SEARCH_URL",
+    "https://hh.ru/search/vacancy"
+    "?text=Python%20OR%20Django%20OR%20FastAPI%20OR%20питон%20OR%20Flask%20OR%20backend-разработчик"
+    "&area=113&per_page=50&page={page}",
+)
+
+
 PAGE_LOAD_TIMEOUT = env_int("PAGE_LOAD_TIMEOUT", 60)  # потолок загрузки одной страницы (вместо 300 сек по умолчанию)
 SCRIPT_TIMEOUT = env_int("SCRIPT_TIMEOUT", 30)     # страховка на JS-скрипты
 
@@ -425,12 +435,7 @@ def collect_links(driver):
     all_vacancies = {}
 
     for page in range(MAX_SEARCH_PAGES):
-        url = (
-            "https://ufa.hh.ru/search/vacancy"
-            "?text=Python%20OR%20Django%20OR%20FastAPI%20OR%20питон%20OR%20Flask%20OR%20backend-разработчик"
-            "&area=1&per_page=50"
-            f"&page={page}"
-        )
+        url = SEARCH_URL.format(page=page)
 
         print(f"\nОткрываем страницу {page + 1}...")
         driver.get(url)
