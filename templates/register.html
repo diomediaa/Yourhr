@@ -1,0 +1,184 @@
+
+{% extends "base.html" %}
+
+{% block title %}Регистрация — YourHR{% endblock %}
+
+{% block content %}
+<section class="auth-page">
+    <div class="auth-card">
+        <div class="auth-icon">✦</div>
+
+        <h1>Создать аккаунт</h1>
+        <p class="auth-subtitle">
+            Присоединяйтесь к YourHR и найдите работу,
+            которая подходит именно вам.
+        </p>
+
+        <form id="registerForm" class="auth-form">
+            <div class="auth-field">
+                <label for="registerFirstName">Имя</label>
+                <input
+                    type="text"
+                    id="registerFirstName"
+                    name="first_name"
+                    placeholder="Введите имя"
+                    maxlength="100"
+                    required
+                >
+            </div>
+
+            <div class="auth-field">
+                <label for="registerLastName">Фамилия</label>
+                <input
+                    type="text"
+                    id="registerLastName"
+                    name="last_name"
+                    placeholder="Введите фамилию"
+                    maxlength="100"
+                >
+            </div>
+
+            <div class="auth-field">
+                <label for="registerEmail">Электронная почта</label>
+                <input
+                    type="email"
+                    id="registerEmail"
+                    name="email"
+                    placeholder="example@mail.ru"
+                    maxlength="254"
+                    required
+                >
+            </div>
+
+            <div class="auth-field">
+                <label for="registerPassword">Пароль</label>
+                <input
+                    type="password"
+                    id="registerPassword"
+                    name="password"
+                    placeholder="Минимум 8 символов"
+                    minlength="8"
+                    maxlength="128"
+                    required
+                >
+            </div>
+
+            <div class="auth-field">
+                <label for="registerPasswordConfirm">
+                    Повторите пароль
+                </label>
+                <input
+                    type="password"
+                    id="registerPasswordConfirm"
+                    placeholder="Повторите пароль"
+                    minlength="8"
+                    maxlength="128"
+                    required
+                >
+            </div>
+
+            <p id="registerMessage" class="auth-message"></p>
+
+            <button type="submit" class="auth-submit">
+                Создать аккаунт
+            </button>
+        </form>
+
+        <div class="auth-bottom">
+            Уже есть аккаунт?
+            <a href="/login">Войти</a>
+        </div>
+    </div>
+</section>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const form = document.getElementById("registerForm");
+    const message = document.getElementById("registerMessage");
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const firstName =
+            document.getElementById("registerFirstName").value.trim();
+
+        const lastName =
+            document.getElementById("registerLastName").value.trim();
+
+        const email =
+            document.getElementById("registerEmail").value.trim().toLowerCase();
+
+        const password =
+            document.getElementById("registerPassword").value;
+
+        const passwordConfirm =
+            document.getElementById("registerPasswordConfirm").value;
+
+        message.textContent = "";
+        message.className = "auth-message";
+
+        if (password !== passwordConfirm) {
+            message.textContent = "Пароли не совпадают.";
+            message.classList.add("error");
+            return;
+        }
+
+        if (password.length < 8) {
+            message.textContent =
+                "Пароль должен содержать минимум 8 символов.";
+            message.classList.add("error");
+            return;
+        }
+
+        const button = form.querySelector("button[type='submit']");
+        button.disabled = true;
+        button.textContent = "Обрабатываем регистрацию...";
+
+        try {
+            const response = await fetch("/auth/register", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    first_name: firstName,
+                    last_name: lastName,
+                    email: email,
+                    password: password
+                })
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || "Не удалось создать аккаунт."
+                );
+            }
+
+            sessionStorage.setItem(
+                "yourhr.pendingEmail",
+                email
+            );
+
+            message.textContent = result.email_sent
+                ? "Код отправлен на вашу почту. Переходим к подтверждению..."
+                : "Аккаунт сохранён, но письмо не отправлено. Переходим к подтверждению, чтобы можно было запросить код повторно.";
+
+            message.classList.add("success");
+
+            setTimeout(() => {
+                window.location.href = "/verify-email";
+            }, 1200);
+
+        } catch (error) {
+            message.textContent = error.message;
+            message.classList.add("error");
+        } finally {
+            button.disabled = false;
+            button.textContent = "Создать аккаунт";
+        }
+    });
+});
+</script>
+{% endblock %}

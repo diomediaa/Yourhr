@@ -1,0 +1,36 @@
+
+{% extends "base.html" %}
+
+{% block title %}YourHR — компании{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <span class="section-label">РАБОТОДАТЕЛИ</span>
+    <h1>Компании</h1>
+    <p>Изучай организации, которые размещают вакансии на платформе.</p>
+</section>
+
+<section class="companies-section">
+    <div class="vacancies-toolbar">
+        <div>
+            <h2>Список компаний</h2>
+            <p id="companiesCount">Загрузка компаний...</p>
+        </div>
+
+        <input
+            type="search"
+            id="companySearch"
+            class="search-input"
+            placeholder="Найти компанию"
+        >
+    </div>
+
+    <div id="companiesList" class="companies-grid">
+        <p class="loading-message">Загружаем компании...</p>
+    </div>
+
+    <p id="companiesEmpty" class="empty-message" hidden>
+        Компании не найдены.
+    </p>
+</section>
+{% endblock %}

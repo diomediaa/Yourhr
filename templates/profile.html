@@ -1,0 +1,168 @@
+
+{% extends "base.html" %}
+
+{% block title %}YourHR — мой профиль{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <span class="section-label">ТВОИ ДАННЫЕ</span>
+    <h1>Мой профиль</h1>
+    <p>Заполни информацию о себе, чтобы находить вакансии, которые подходят именно тебе.</p>
+</section>
+
+<section class="profile-section">
+    <div class="profile-card">
+
+        <div class="profile-card-heading">
+            <div class="profile-avatar">♙</div>
+            <div class="profile-heading-text">
+                <span class="section-label">ЛИЧНЫЙ КАБИНЕТ</span>
+                <h2 id="profileDisplayName">Мой профиль</h2>
+                <p>Управляй своей профессиональной информацией</p>
+            </div>
+        </div>
+
+        <div class="profile-divider"></div>
+
+        <form id="profileForm">
+
+            <div class="profile-form-section">
+                <h3>Личная информация</h3>
+                <p class="profile-section-description">
+                    Основные сведения о тебе
+                </p>
+
+                <div class="form-grid">
+                    <div class="form-group">
+                        <label for="profileName">Имя</label>
+                        <input
+                            type="text"
+                            id="profileName"
+                            placeholder="Твоё имя"
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="profileLastName">Фамилия</label>
+                        <input
+                            type="text"
+                            id="profileLastName"
+                            placeholder="Твоя фамилия"
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="profileEmail">Электронная почта</label>
+                        <input
+                            type="email"
+                            id="profileEmail"
+                            placeholder="example@mail.com"
+                            readonly
+                        >
+                    </div>
+
+                    <div class="form-group">
+                        <label for="profileFormat">Формат работы</label>
+                        <select id="profileFormat">
+                            <option value="">Не имеет значения</option>
+                            <option value="Удалённо">Удалённо</option>
+                            <option value="Офис">В офисе</option>
+                            <option value="Гибрид">Гибрид</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="profile-divider"></div>
+
+            <div class="profile-form-section">
+                <h3>Карьерные предпочтения</h3>
+                <p class="profile-section-description">
+                    Укажи, какую работу ты ищешь
+                </p>
+
+                <div class="form-group">
+                    <label for="profileRole">Желаемая должность</label>
+                    <input
+                        type="text"
+                        id="profileRole"
+                        placeholder="Например, бизнес-аналитик"
+                    >
+                    <small class="form-hint">
+                        Несколько должностей можно разделить запятыми.
+                    </small>
+                </div>
+            </div>
+
+            <div class="profile-divider"></div>
+
+            <div class="profile-form-section">
+                <h3>Профессиональные навыки</h3>
+                <p class="profile-section-description">
+                    Добавь навыки, которыми владеешь
+                </p>
+
+                <div class="form-group">
+                    <label for="profileSkillInput">Мои навыки</label>
+
+                    <div class="skill-input-wrapper">
+                        <input
+                            type="text"
+                            id="profileSkillInput"
+                            placeholder="Начни вводить название навыка"
+                            autocomplete="off"
+                        >
+
+                        <div
+                            id="skillSuggestions"
+                            class="skill-suggestions"
+                            hidden
+                        ></div>
+                    </div>
+
+                    <div id="profileSkills" class="selected-skills"></div>
+                </div>
+            </div>
+
+            <div class="profile-submit">
+                <button type="submit" class="btn btn-primary">
+                    Сохранить изменения
+                </button>
+                <p id="profileMessage" class="form-message"></p>
+            </div>
+
+        </form>
+    </div>
+
+    <aside class="profile-info-card">
+        <span class="feature-icon">✧</span>
+
+        <h3>Твой профиль — твой помощник</h3>
+
+        <p>
+            Чем подробнее заполнена информация о твоих навыках
+            и карьерных предпочтениях, тем проще ориентироваться
+            среди вакансий и находить подходящие предложения.
+        </p>
+
+        <div class="profile-info-benefits">
+            <div>
+                <span>✓</span>
+                Подбор подходящих вакансий
+            </div>
+            <div>
+                <span>✓</span>
+                Удобное хранение навыков
+            </div>
+            <div>
+                <span>✓</span>
+                Твои карьерные предпочтения
+            </div>
+        </div>
+
+        <a href="/vacancies-page" class="text-link">
+            Перейти к вакансиям →
+        </a>
+    </aside>
+</section>
+{% endblock %}

@@ -1,0 +1,112 @@
+
+{% extends "base.html" %}
+
+{% block title %}YourHR — вакансии{% endblock %}
+
+{% block content %}
+
+<section class="page-heading vacancies-heading">
+    <span class="section-label">ТВОИ КАРЬЕРНЫЕ ВОЗМОЖНОСТИ</span>
+    <h1>Найди работу, которая тебе подходит</h1>
+    <p>
+        Изучай предложения работодателей, сравнивай требования
+        и выбирай подходящие вакансии.
+    </p>
+</section>
+
+<section class="vacancies-section">
+
+    <div class="vacancies-toolbar">
+        <div class="vacancies-title">
+            <span class="section-label">БАЗА ВАКАНСИЙ</span>
+            <h2>Актуальные предложения</h2>
+            <p id="vacanciesCount">Загрузка вакансий...</p>
+        </div>
+
+        <div class="vacancies-controls">
+            <div class="vacancy-search">
+                <input
+                    type="search"
+                    id="vacancySearch"
+                    placeholder="Должность или компания..."
+                    aria-label="Поиск вакансий"
+                >
+            </div>
+
+            <div class="vacancy-sort">
+                <label for="vacancySort">Сортировка</label>
+                <select id="vacancySort">
+                    <option value="match">По совпадению с профилем</option>
+                    <option value="salary">По убыванию зарплаты</option>
+                    <option value="salary-asc">По возрастанию зарплаты</option>
+                    <option value="date">Сначала новые</option>
+                    <option value="default">По умолчанию</option>
+                </select>
+            </div>
+        </div>
+    </div>
+
+    <div class="filters-panel">
+        <div class="form-group">
+            <label for="companyFilter">Компания</label>
+            <input
+                type="text"
+                id="companyFilter"
+                placeholder="Название компании"
+            >
+        </div>
+
+        <div class="form-group">
+            <label for="salaryFilter">Зарплата от</label>
+            <input
+                type="number"
+                id="salaryFilter"
+                min="0"
+                placeholder="Например, 50000"
+            >
+        </div>
+
+        <button type="button" id="applyFilters" class="btn btn-primary">
+            Применить фильтры
+        </button>
+
+        <button type="button" id="clearFilters" class="btn btn-secondary">
+            Сбросить
+        </button>
+    </div>
+
+    <div id="vacanciesList" class="vacancies-grid">
+        <p class="loading-message">Загружаем вакансии...</p>
+    </div>
+
+    <div id="vacanciesEmpty" class="empty-state" hidden>
+        <div class="empty-state-icon">⌕</div>
+        <h3>Ничего не найдено</h3>
+        <p>Попробуй изменить поисковый запрос или сбросить фильтры.</p>
+        <button
+            type="button"
+            class="btn btn-secondary"
+            onclick="document.getElementById('clearFilters').click()"
+        >
+            Сбросить фильтры
+        </button>
+    </div>
+
+</section>
+
+<div id="vacancyModal" class="modal" hidden>
+    <div class="modal-content">
+        <button
+            type="button"
+            id="closeVacancyModal"
+            class="modal-close"
+            aria-label="Закрыть"
+        >
+            ×
+        </button>
+
+        <div id="vacancyModalContent"></div>
+    </div>
+</div>
+
+{% endblock %}

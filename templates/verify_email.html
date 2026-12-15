@@ -1,0 +1,195 @@
+
+{% extends "base.html" %}
+
+{% block title %}Подтверждение почты — YourHR{% endblock %}
+
+{% block content %}
+<section class="auth-page">
+    <div class="auth-card">
+        <div class="auth-icon">✉</div>
+
+        <h1>Подтверждение почты</h1>
+
+        <p class="auth-subtitle">
+            Введите код подтверждения, отправленный на вашу электронную почту.
+        </p>
+
+        <form id="verifyForm" class="auth-form">
+            <div class="auth-field">
+                <label for="verifyEmail">Электронная почта</label>
+                <input
+                    type="email"
+                    id="verifyEmail"
+                    placeholder="example@mail.ru"
+                    required
+                >
+            </div>
+
+            <div class="auth-field">
+                <label for="verifyCode">Код подтверждения</label>
+                <input
+                    type="text"
+                    id="verifyCode"
+                    placeholder="Введите код"
+                    maxlength="6"
+                    inputmode="numeric"
+                    autocomplete="one-time-code"
+                    required
+                >
+            </div>
+
+            <p id="verifyMessage" class="auth-message"></p>
+
+            <button type="submit" class="auth-submit">
+                Подтвердить почту
+            </button>
+        </form>
+
+        <div class="auth-bottom">
+            Не получили код?
+            <button type="button" id="resendCode" class="auth-link">
+                Отправить повторно
+            </button>
+        </div>
+
+        <div class="auth-bottom">
+            <a href="/login">Вернуться ко входу</a>
+        </div>
+    </div>
+</section>
+
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const emailInput = document.getElementById("verifyEmail");
+    const codeInput = document.getElementById("verifyCode");
+    const form = document.getElementById("verifyForm");
+    const message = document.getElementById("verifyMessage");
+    const resendButton = document.getElementById("resendCode");
+
+    const pendingEmail = sessionStorage.getItem("yourhr.pendingEmail");
+
+    if (pendingEmail) {
+        emailInput.value = pendingEmail;
+    }
+
+    function showMessage(text, type = "") {
+        message.textContent = text;
+        message.className = "auth-message";
+
+        if (type) {
+            message.classList.add(type);
+        }
+    }
+
+    form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const email = emailInput.value.trim().toLowerCase();
+        const code = codeInput.value.trim();
+
+        if (!email || !code) {
+            showMessage("Заполните все поля.", "error");
+            return;
+        }
+
+        const button = form.querySelector("button[type='submit']");
+        button.disabled = true;
+        button.textContent = "Проверяем код...";
+
+        try {
+            const response = await fetch("/auth/verify-email", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    email: email,
+                    code: code
+                })
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || "Не удалось подтвердить почту."
+                );
+            }
+
+            sessionStorage.removeItem("yourhr.pendingEmail");
+
+            showMessage(
+                result.message || "Почта успешно подтверждена!",
+                "success"
+            );
+
+            setTimeout(() => {
+                window.location.href = "/";
+            }, 1200);
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        } finally {
+            button.disabled = false;
+            button.textContent = "Подтвердить почту";
+        }
+    });
+
+    resendButton.addEventListener("click", async () => {
+        const email = emailInput.value.trim().toLowerCase();
+
+        if (!email) {
+            showMessage("Сначала введите электронную почту.", "error");
+            return;
+        }
+
+        resendButton.disabled = true;
+        resendButton.textContent = "Отправляем...";
+
+        try {
+            const response = await fetch("/auth/resend-code", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    email: email
+                })
+            });
+
+            const result = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    result.detail || "Не удалось отправить код."
+                );
+            }
+
+            if (result.email_sent) {
+                showMessage(
+                    "Новый код отправлен. Проверьте почту.",
+                    "success"
+                );
+            } else if (result.dev_code) {
+                showMessage(
+                    "Режим разработки. Ваш код: " + result.dev_code,
+                    "success"
+                );
+            } else {
+                showMessage(
+                    result.message ||
+                    "Не удалось отправить письмо. Проверьте настройки SMTP.",
+                    "error"
+                );
+            }
+
+        } catch (error) {
+            showMessage(error.message, "error");
+        } finally {
+            resendButton.disabled = false;
+            resendButton.textContent = "Отправить повторно";
+        }
+    });
+});
+</script>
+{% endblock %}

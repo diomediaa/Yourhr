@@ -1,6 +1,0 @@
-requests
-beautifulsoup4
-scrapy
-selenium
-lxml
-pandas

@@ -1,0 +1,49 @@
+
+{% extends "base.html" %}
+
+{% block title %}YourHR — избранное{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <span class="section-label">СОХРАНЁННЫЕ ПРЕДЛОЖЕНИЯ</span>
+    <h1>Избранное</h1>
+    <p>Здесь находятся вакансии, которые ты сохранил для дальнейшего просмотра.</p>
+</section>
+
+<section class="favorites-section">
+    <div class="vacancies-toolbar">
+        <div>
+            <h2>Мои вакансии</h2>
+            <p id="favoritesCount">Сохранённые вакансии</p>
+        </div>
+    </div>
+
+    <div id="favoritesList" class="vacancies-grid">
+        <p class="loading-message">Загружаем избранное...</p>
+    </div>
+
+    <div id="favoritesEmpty" class="empty-state" hidden>
+        <span class="empty-state-icon">♡</span>
+        <h3>Пока здесь пусто</h3>
+        <p>Добавляй интересные вакансии в избранное, чтобы не потерять их.</p>
+        <a href="/vacancies-page" class="btn btn-primary">
+            Перейти к вакансиям
+        </a>
+    </div>
+</section>
+
+<!-- Модальное окно с подробностями вакансии -->
+<div id="vacancyModal" class="modal" hidden>
+    <div class="modal-content">
+        <button
+            type="button"
+            id="closeVacancyModal"
+            class="modal-close"
+        >
+            ×
+        </button>
+
+        <div id="vacancyModalContent"></div>
+    </div>
+</div>
+{% endblock %}

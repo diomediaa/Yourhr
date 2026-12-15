@@ -1,716 +1,1593 @@
-/* YourHR frontend. The backend API is read-only from this client. */
-(() => {
-  "use strict";
 
-  // When opened with VS Code Live Server, the page runs on port 5500 and the API on 8000.
-  // You may override this value before app.js loads with window.YOURHR_API_URL.
-  const API_BASE_URL = (window.YOURHR_API_URL || (
-    location.hostname === "127.0.0.1" || location.hostname === "localhost"
-      ? (location.port === "8000" ? location.origin : "http://127.0.0.1:8000")
-      : ""
-  )).replace(/\/$/, "");
+"use strict";
 
-  const API_VACANCIES_URL = `${API_BASE_URL}/vacancies`;
-  const CSV_FALLBACK_URL = "../vacancies.csv";
-  const STORAGE = {
-    profile: "yourhr.profile.v1",
-    favorites: "yourhr.favorites.v1"
-  };
-  const PAGE_SIZE = 12;
+/* =========================================================
+   YOURHR — ОСНОВНОЙ FRONTEND
+   ========================================================= */
 
-  const state = {
-    allVacancies: [],
-    visibleVacancies: [],
+const API_BASE_URL = window.location.origin;
+
+const API = {
+    vacancies: `${API_BASE_URL}/vacancies?limit=1000`,
+    skills: `${API_BASE_URL}/skills`,
+    companies: `${API_BASE_URL}/companies-data`,
+    topCompanies: `${API_BASE_URL}/top-companies-data`,
+    stats: `${API_BASE_URL}/stats/overview`,
+};
+
+const PROFILE_KEY = "yourhr.profile.v1";
+const FAVORITES_KEY = "yourhr.favorites.v1";
+
+
+/* =========================================================
+   СОСТОЯНИЕ ПРИЛОЖЕНИЯ
+   ========================================================= */
+
+const state = {
+    vacancies: [],
+    skills: [],
     companies: [],
-    favorites: (() => {
-      const saved = readStorage(STORAGE.favorites, []);
-      return Array.isArray(saved) ? saved.map(String) : [];
-    })(),
-    profile: (() => {
-      const saved = readStorage(STORAGE.profile, {});
-      const profile = saved && typeof saved === "object" ? saved : {};
-      return {
-        name: "", email: "", role: "", format: "Не важно", skills: [],
-        ...profile,
-        skills: Array.isArray(profile.skills) ? profile.skills : []
-      };
-    })(),
-    source: "loading",
-    currentView: "vacancies",
-    selectedVacancy: null,
-    shownCount: PAGE_SIZE,
-    apiError: "",
-    salaryStats: null
-  };
+    topCompanies: [],
+    favorites: [],
 
-  const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+    profile: {
+        name: "",
+        lastName: "",
+        email: "",
+        role: "",
+        format: "",
+        skills: [],
+    },
 
-  function readStorage(key, fallback) {
-    try {
-      const raw = localStorage.getItem(key);
-      return raw ? JSON.parse(raw) : fallback;
-    } catch (error) {
-      console.warn(`YourHR: не удалось прочитать ${key}`, error);
-      return fallback;
-    }
-  }
+    search: "",
+    companyFilter: "",
+    salaryFilter: "",
+    sort: "match",
+};
 
-  function writeStorage(key, value) {
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-      return true;
-    } catch (error) {
-      console.warn(`YourHR: не удалось сохранить ${key}`, error);
-      showToast("Браузер не разрешил сохранить данные локально.");
-      return false;
-    }
-  }
 
-  function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-    })[char]);
-  }
+/* =========================================================
+   ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+   ========================================================= */
 
-  function normalizeText(value) {
-    return String(value ?? "").toLocaleLowerCase("ru-RU").replace(/ё/g, "е").trim();
-  }
-
-  function vacancyKey(vacancy) {
-    return String(vacancy.id || vacancy.link || `${vacancy.title}|${vacancy.company}`);
-  }
-
-  function normalizeVacancy(raw) {
-    const link = String(raw.link || raw.url || raw.source_url || "").trim();
-    const idFromLink = link.match(/\/vacancy\/(\d+)/)?.[1];
-    const skills = Array.isArray(raw.skills)
-      ? raw.skills.map(item => String(item).trim()).filter(Boolean)
-      : typeof raw.skills === "string"
-        ? raw.skills.split(/[,;|]/).map(item => item.trim()).filter(Boolean)
-        : [];
-
-    return {
-      id: raw.id ?? idFromLink ?? null,
-      title: String(raw.title || raw.name || "Вакансия без названия").trim(),
-      company: String(raw.company || raw.employer || "Компания не указана").trim(),
-      salaryFrom: numberOrNull(raw.salary_from ?? raw.salaryFrom),
-      salaryTo: numberOrNull(raw.salary_to ?? raw.salaryTo),
-      salaryRaw: String(raw.salary_raw || raw.salary || "").trim(),
-      link,
-      skills,
-      description: String(raw.description || raw.snippet || "").trim(),
-      workFormat: String(raw.work_format || raw.format || "").trim(),
-      publishedAt: String(raw.published_at || raw.publishedAt || "").trim(),
-      location: String(raw.location || raw.area || "").trim()
-    };
-  }
-
-  function numberOrNull(value) {
-    if (value === null || value === undefined || value === "") return null;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  function parseSalaryNumber(vacancy) {
-    if (vacancy.salaryFrom !== null) return vacancy.salaryFrom;
-    if (vacancy.salaryTo !== null) return vacancy.salaryTo;
-    const match = String(vacancy.salaryRaw || "").replace(/[\u00a0\u202f]/g, " ").match(/[\d ]+/);
-    return match ? Number(match[0].replace(/\s/g, "")) || 0 : 0;
-  }
-
-  function formatSalary(vacancy) {
-    if (vacancy.salaryRaw && !/зарплата не указана/i.test(vacancy.salaryRaw)) {
-      return vacancy.salaryRaw.replace(/\s+/g, " ");
-    }
-    const from = vacancy.salaryFrom;
-    const to = vacancy.salaryTo;
-    const format = number => new Intl.NumberFormat("ru-RU").format(number);
-    if (from !== null && to !== null) return `${format(from)}–${format(to)} ₽`;
-    if (from !== null) return `от ${format(from)} ₽`;
-    if (to !== null) return `до ${format(to)} ₽`;
-    return "Зарплата не указана";
-  }
-
-  function safeExternalUrl(url) {
-    try {
-      const parsed = new URL(url);
-      return ["http:", "https:"].includes(parsed.protocol) ? parsed.href : "";
-    } catch (_) {
-      return "";
-    }
-  }
-
-  function parseCsv(text) {
-    const source = String(text || "").replace(/^\uFEFF/, "");
-    const firstLine = source.split(/\r?\n/, 1)[0] || "";
-    const commaCount = (firstLine.match(/,/g) || []).length;
-    const semicolonCount = (firstLine.match(/;/g) || []).length;
-    const delimiter = semicolonCount > commaCount ? ";" : ",";
-    const rows = [];
-    let row = [];
-    let field = "";
-    let quoted = false;
-
-    for (let i = 0; i < source.length; i += 1) {
-      const char = source[i];
-      if (char === '"') {
-        if (quoted && source[i + 1] === '"') {
-          field += '"';
-          i += 1;
-        } else {
-          quoted = !quoted;
-        }
-      } else if (char === delimiter && !quoted) {
-        row.push(field);
-        field = "";
-      } else if ((char === "\n" || char === "\r") && !quoted) {
-        if (char === "\r" && source[i + 1] === "\n") i += 1;
-        row.push(field);
-        if (row.some(value => value.trim() !== "")) rows.push(row);
-        row = [];
-        field = "";
-      } else {
-        field += char;
-      }
-    }
-    row.push(field);
-    if (row.some(value => value.trim() !== "")) rows.push(row);
-    if (rows.length < 2) return [];
-
-    const headers = rows[0].map(value => value.trim());
-    return rows.slice(1).map(values => {
-      const record = {};
-      headers.forEach((header, index) => { record[header] = values[index] ?? ""; });
-      return record;
+async function fetchJSON(url) {
+    const response = await fetch(url, {
+        credentials: "include",
     });
-  }
 
-  function csvToVacancies(rows) {
-    const seen = new Set();
-    return rows.map(row => normalizeVacancy({
-      title: row["Название"] || row.title || row["Вакансия"],
-      company: row["Компания"] || row.company,
-      salary_raw: row["Зарплата"] || row.salary,
-      link: row["Ссылка"] || row.link,
-      work_format: row["Формат работы"] || row["Удалённая работа"] || ""
-    })).filter(vacancy => {
-      if (!vacancy.title) return false;
-      const key = vacancy.link ? vacancy.link.split("?")[0] : `${vacancy.title}|${vacancy.company}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
+    if (!response.ok) {
+        throw new Error(`Ошибка запроса: ${response.status}`);
+    }
+
+    return response.json();
+}
+
+
+function escapeHTML(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (symbol) => {
+        const entities = {
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;",
+        };
+
+        return entities[symbol];
     });
-  }
+}
 
-  async function fetchWithTimeout(url, options = {}, timeoutMs = 10000) {
-    const controller = new AbortController();
-    const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(url, { ...options, signal: controller.signal });
-    } finally {
-      window.clearTimeout(timeoutId);
-    }
-  }
 
-  async function loadVacancies() {
-    setSourceState("loading");
-    renderLoading();
-    state.apiError = "";
+function normalizeText(value) {
+    return String(value ?? "")
+        .trim()
+        .toLocaleLowerCase("ru-RU")
+        .replace(/\s+/g, " ");
+}
 
-    try {
-      const response = await fetchWithTimeout(`${API_VACANCIES_URL}?limit=500&offset=0`, {
-        headers: { Accept: "application/json" }
-      });
-      if (!response.ok) throw new Error(`API вернул статус ${response.status}`);
-      const payload = await response.json();
-      const records = Array.isArray(payload) ? payload : (payload.items || payload.vacancies || []);
-      if (!Array.isArray(records)) throw new Error("API вернул данные в неизвестном формате");
-      state.allVacancies = records.map(normalizeVacancy).filter(vacancy => vacancy.title);
-      state.source = "api";
-      if (state.allVacancies.length === 0) {
-        state.apiError = "API доступен, но список вакансий пуст. Для демонстрации попробуем открыть приложенный CSV.";
-        await loadCsvFallback();
-      }
-    } catch (error) {
-      state.apiError = error.name === "AbortError" ? "API не ответил в течение 10 секунд." : error.message;
-      const loaded = await loadCsvFallback();
-      if (!loaded) state.source = "error";
+
+function getSkillName(skill) {
+    if (typeof skill === "string") {
+        return skill;
     }
 
-    updateStats();
-    loadSalaryStats();
-    updateCompanyFilter();
-    updateFavoriteCount();
-    renderAll();
-    updateSourceUi();
-  }
+    return skill?.name || "";
+}
 
-  async function loadCsvFallback() {
-    try {
-      const response = await fetchWithTimeout(CSV_FALLBACK_URL, {}, 7000);
-      if (!response.ok) throw new Error(`CSV не найден (${response.status})`);
-      const text = await response.text();
-      const rows = parseCsv(text);
-      state.allVacancies = csvToVacancies(rows);
-      if (!state.allVacancies.length) throw new Error("CSV не содержит строк с вакансиями");
-      state.source = "csv";
-      return true;
-    } catch (error) {
-      console.warn("YourHR: резервная загрузка CSV не удалась", error);
-      state.allVacancies = [];
-      return false;
+
+function getVacancySkills(vacancy) {
+    if (!Array.isArray(vacancy.skills)) {
+        return [];
     }
-  }
 
-  function setSourceState(mode) {
-    state.source = mode;
-    updateSourceUi();
-  }
+    return vacancy.skills
+        .map(getSkillName)
+        .filter(Boolean);
+}
 
-  function updateSourceUi() {
-    const indicator = $("#sourceIndicator");
-    const label = $("#sourceLabel");
-    const description = $("#sourceDescription");
-    const notice = $("#dataNotice");
-    indicator.className = "source-indicator";
 
-    if (state.source === "loading") {
-      label.textContent = "Загрузка данных";
-      description.textContent = "Проверяем подключение к API";
-      notice.hidden = true;
-      return;
+function formatNumber(value) {
+    return new Intl.NumberFormat("ru-RU").format(value);
+}
+
+
+function formatDate(value) {
+    if (!value) {
+        return "";
     }
-    if (state.source === "api") {
-      indicator.classList.add("online");
-      label.textContent = "API подключён";
-      description.textContent = "Данные получены с сервера";
-      if (state.apiError) {
-        notice.textContent = state.apiError;
-        notice.className = "notice notice-info";
-        notice.hidden = false;
-      } else {
-        notice.hidden = true;
-      }
-      return;
+
+    const date = new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return String(value);
     }
-    if (state.source === "csv") {
-      indicator.classList.add("demo");
-      label.textContent = "Демо-режим";
-      description.textContent = "Загружен приложенный CSV-файл";
-      notice.textContent = `Показываются данные из примера vacancies.csv. API пока недоступен: ${state.apiError || "нет ответа"}. Для получения актуальных вакансий запусти backend и подключи CORS.`;
-      notice.className = "notice notice-warning";
-      notice.hidden = false;
-      return;
+
+    return date.toLocaleDateString("ru-RU");
+}
+
+
+function getSalary(vacancy) {
+    if (vacancy.salary_raw) {
+        return vacancy.salary_raw;
     }
-    label.textContent = "Нет данных";
-    description.textContent = "Не удалось загрузить вакансии";
-    notice.textContent = `Не удалось получить вакансии ни из API, ни из CSV. ${state.apiError || "Проверь запуск локального сервера."}`;
-    notice.className = "notice notice-warning";
-    notice.hidden = false;
-  }
 
-  async function loadSalaryStats() {
-    if (state.source !== "api") { state.salaryStats = null; renderSalaryStats(); return; }
-    try {
-      const response = await fetchWithTimeout(`${API_BASE_URL}/stats/salary`, { headers: { Accept: "application/json" } }, 7000);
-      if (!response.ok) throw new Error(`API вернул статус ${response.status}`);
-      state.salaryStats = await response.json();
-    } catch (error) { console.info("YourHR: статистика зарплат недоступна", error); state.salaryStats = null; }
-    renderSalaryStats();
-  }
+    const from = vacancy.salary_from;
+    const to = vacancy.salary_to;
+    const currency = vacancy.currency || "";
 
-  function renderSalaryStats() {
-    const target = $("#salaryStatsPanel");
-    if (!target) return;
-    const stats = state.salaryStats;
-    if (!stats || !stats.vacancies_with_salary) { target.innerHTML = '<p class="salary-stats-empty">Статистика зарплат пока недоступна.</p>'; return; }
-    const money = value => value == null ? "—" : `${new Intl.NumberFormat("ru-RU").format(value)} ₽`;
-    target.innerHTML = `
-      <div class="salary-stat"><span>Вакансий с зарплатой</span><strong>${stats.vacancies_with_salary}</strong></div>
-      <div class="salary-stat"><span>Средняя нижняя граница</span><strong>${money(stats.avg_from)}</strong></div>
-      <div class="salary-stat"><span>Средняя верхняя граница</span><strong>${money(stats.avg_to)}</strong></div>
-      <div class="salary-stat"><span>Минимальная нижняя граница</span><strong>${money(stats.min_from)}</strong></div>
-      <div class="salary-stat"><span>Максимальная верхняя граница</span><strong>${money(stats.max_to)}</strong></div>`;
-  }
-
-  function updateStats() {
-    const companies = new Set(state.allVacancies.map(v => v.company).filter(Boolean));
-    const withSalary = state.allVacancies.filter(v => v.salaryFrom !== null || v.salaryTo !== null || (v.salaryRaw && !/зарплата не указана/i.test(v.salaryRaw))).length;
-    $("#statVacancies").textContent = state.allVacancies.length.toLocaleString("ru-RU");
-    $("#statCompanies").textContent = companies.size.toLocaleString("ru-RU");
-    $("#statWithSalary").textContent = withSalary.toLocaleString("ru-RU");
-  }
-
-  function updateCompanyFilter() {
-    const select = $("#companyFilter");
-    const current = select.value;
-    const companies = [...new Set(state.allVacancies.map(v => v.company).filter(Boolean))].sort((a,b) => a.localeCompare(b,"ru"));
-    select.innerHTML = '<option value="">Все компании</option>' + companies.map(company => `<option value="${escapeHtml(company)}">${escapeHtml(company)}</option>`).join("");
-    if (companies.includes(current)) select.value = current;
-  }
-
-  function getProfileSkills() {
-    return (Array.isArray(state.profile.skills) ? state.profile.skills : []).map(normalizeText).filter(Boolean);
-  }
-
-  function getMatch(vacancy) {
-    const required = (vacancy.skills || []).map(normalizeText).filter(Boolean);
-    const own = getProfileSkills();
-    if (!required.length || !own.length) return null;
-    const matched = required.filter(skill => own.some(ownSkill => ownSkill === skill || ownSkill.includes(skill) || skill.includes(ownSkill)));
-    return Math.round((matched.length / required.length) * 100);
-  }
-
-  function applyFilters() {
-    const query = normalizeText($("#searchInput").value);
-    const company = $("#companyFilter").value;
-    const salaryMin = Number($("#salaryFilter").value) || 0;
-    const sort = $("#sortSelect").value;
-    let filtered = state.allVacancies.filter(vacancy => {
-      const searchable = normalizeText([vacancy.title, vacancy.company, ...(vacancy.skills || [])].join(" "));
-      const salaryValue = parseSalaryNumber(vacancy);
-      return (!query || searchable.includes(query)) &&
-        (!company || vacancy.company === company) &&
-        (!salaryMin || salaryValue >= salaryMin);
-    });
-    if (sort === "salary-desc") filtered.sort((a,b) => parseSalaryNumber(b)-parseSalaryNumber(a));
-    if (sort === "salary-asc") filtered.sort((a,b) => parseSalaryNumber(a)-parseSalaryNumber(b));
-    if (sort === "title") filtered.sort((a,b) => a.title.localeCompare(b.title,"ru"));
-    if (sort === "default" && getProfileSkills().length) {
-      const indexed = filtered.map((vacancy, index) => ({ vacancy, index, match: getMatch(vacancy) }));
-      if (indexed.some(item => item.match !== null)) {
-        indexed.sort((a,b) => (b.match ?? -1) - (a.match ?? -1) || a.index - b.index);
-        filtered = indexed.map(item => item.vacancy);
-      }
+    if (from == null && to == null) {
+        return "Зарплата не указана";
     }
-    state.visibleVacancies = filtered;
-    state.shownCount = PAGE_SIZE;
-    renderVacancies();
-    $("#filterSummary").textContent = query || company || salaryMin
-      ? `Результаты фильтрации: ${filtered.length}`
-      : "Все доступные вакансии";
-  }
 
-  function renderLoading() {
-    $("#vacancyGrid").innerHTML = '<div class="loading-state"><span class="spinner"></span><p>Загружаем вакансии…</p></div>';
-  }
+    let result = "";
 
-  function vacancyCard(vacancy) {
-    const key = vacancyKey(vacancy);
-    const saved = state.favorites.includes(key);
-    const match = getMatch(vacancy);
-    const skills = (vacancy.skills || []).slice(0,4);
-    const external = safeExternalUrl(vacancy.link);
-    const logo = (vacancy.company || "?").trim().charAt(0).toLocaleUpperCase("ru-RU") || "?";
-    return `
-      <article class="vacancy-card">
-        <div class="vacancy-top">
-          <div class="company-logo" aria-hidden="true">${escapeHtml(logo)}</div>
-          <div style="flex:1;min-width:0">
-            <p class="vacancy-company">${escapeHtml(vacancy.company)}</p>
-            <h3 class="vacancy-title">${escapeHtml(vacancy.title)}</h3>
-          </div>
-          <button class="save-button ${saved ? "saved" : ""}" data-action="favorite" data-key="${escapeHtml(key)}" aria-label="${saved ? "Убрать из избранного" : "Добавить в избранное"}" title="${saved ? "Убрать из избранного" : "В избранное"}">${saved ? "♥" : "♡"}</button>
-        </div>
-        <div class="vacancy-salary">${escapeHtml(formatSalary(vacancy))}</div>
-        <div class="vacancy-meta">
-          ${vacancy.workFormat ? `<span class="meta-chip">${escapeHtml(vacancy.workFormat)}</span>` : ""}
-          ${vacancy.location ? `<span class="meta-chip">${escapeHtml(vacancy.location)}</span>` : ""}
-          <span class="meta-chip">HH.ru</span>
-        </div>
-        ${skills.length ? `<div class="vacancy-tags">${skills.map(skill => `<span class="skill-tag">${escapeHtml(skill)}</span>`).join("")}${vacancy.skills.length > skills.length ? `<span class="meta-chip">+${vacancy.skills.length-skills.length}</span>` : ""}</div>` : `<div class="vacancy-tags"><span class="meta-chip">Навыки не переданы источником</span></div>`}
-        <div class="match-row"><span class="match-label">Совпадение с профилем</span>${match === null ? '<span class="match-missing">Недостаточно данных</span>' : `<span class="match-value">${match}%</span>`}</div>
-        <div class="vacancy-actions"><button class="text-action" data-action="details" data-key="${escapeHtml(key)}">К вакансии →</button>${external ? `<a class="external-action" href="${escapeHtml(external)}" target="_blank" rel="noopener noreferrer">Оригинал на HH.ru ↗</a>` : '<span class="external-action">Источник не указан</span>'}</div>
-      </article>`;
-  }
-
-  function renderVacancies() {
-    const grid = $("#vacancyGrid");
-    const list = state.visibleVacancies;
-    $("#resultsCount").textContent = `${list.length} ${plural(list.length, ["вакансия", "вакансии", "вакансий"])}`;
-    const current = list.slice(0, state.shownCount);
-    grid.innerHTML = current.length ? current.map(vacancyCard).join("") : '<div class="empty-state"><strong>Ничего не найдено</strong><span>Измени запрос или сбрось фильтры, чтобы увидеть больше вакансий.</span></div>';
-    $("#paginationRow").hidden = list.length <= state.shownCount;
-  }
-
-  function plural(number, forms) {
-    const n = Math.abs(number) % 100;
-    const last = n % 10;
-    if (n > 10 && n < 20) return forms[2];
-    if (last > 1 && last < 5) return forms[1];
-    if (last === 1) return forms[0];
-    return forms[2];
-  }
-
-  function renderCompanies() {
-    const query = normalizeText($("#companySearch").value);
-    const groups = groupByCompany(state.allVacancies).filter(group => normalizeText(group.name).includes(query));
-    $("#companyResultsCount").textContent = `${groups.length} ${plural(groups.length,["компания","компании","компаний"])}`;
-    $("#companyGrid").innerHTML = groups.length ? groups.map(group => `
-      <article class="company-card"><div class="company-card-head"><div class="company-logo">${escapeHtml(group.name.charAt(0).toLocaleUpperCase("ru-RU"))}</div><div><h3>${escapeHtml(group.name)}</h3><p>Работодатель в подборке YourHR</p></div></div><div class="company-card-footer"><span>Вакансии</span><span class="company-vacancy-count">${group.items.length}</span></div><button class="text-action" data-action="company-filter" data-company="${escapeHtml(group.name)}">Смотреть вакансии →</button></article>
-    `).join("") : '<div class="empty-state">Компании не найдены.</div>';
-  }
-
-  function groupByCompany(vacancies) {
-    const map = new Map();
-    vacancies.forEach(vacancy => {
-      const name = vacancy.company || "Компания не указана";
-      if (!map.has(name)) map.set(name, []);
-      map.get(name).push(vacancy);
-    });
-    return [...map.entries()].map(([name,items]) => ({name,items})).sort((a,b) => b.items.length-a.items.length || a.name.localeCompare(b.name,"ru"));
-  }
-
-  function renderRanking() {
-    const groups = groupByCompany(state.allVacancies);
-    const max = Math.max(1,...groups.map(item => item.items.length));
-    $("#rankingList").innerHTML = groups.length ? groups.map((group,index) => `
-      <div class="ranking-row"><span class="rank-number">${index+1}</span><div><div class="rank-company">${escapeHtml(group.name)}</div><div class="rank-sub">По количеству вакансий в загруженной подборке</div></div><div class="rank-count">${group.items.length} ${plural(group.items.length,["вакансия","вакансии","вакансий"])}</div><div class="rank-bar"><span style="width:${Math.round(group.items.length/max*100)}%"></span></div></div>
-    `).join("") : '<div class="empty-state">Пока нет данных для рейтинга.</div>';
-  }
-
-  function renderFavorites() {
-    const favorites = state.allVacancies.filter(vacancy => state.favorites.includes(vacancyKey(vacancy)));
-    $("#favoriteGrid").innerHTML = favorites.length ? favorites.map(vacancyCard).join("") : '<div class="empty-state"><strong>Здесь пока пусто</strong><span>Нажми на сердечко в карточке вакансии, чтобы сохранить её.</span><button class="button button-outline" data-view-link="vacancies">Перейти к вакансиям</button></div>';
-  }
-
-  function renderProfile() {
-    const profile = state.profile;
-    $("#profileName").value = profile.name || "";
-    $("#profileEmail").value = profile.email || "";
-    $("#profileRole").value = profile.role || "";
-    $("#profileFormat").value = profile.format || "Не важно";
-    const initials = (profile.name || "М").trim().charAt(0).toLocaleUpperCase("ru-RU") || "М";
-    $("#profileAvatar").textContent = initials;
-    $("#headerAvatar").textContent = initials;
-    $("#headerProfileName").textContent = profile.name || "Мой профиль";
-    const skills = Array.isArray(profile.skills) ? profile.skills : [];
-    $("#profileSkills").innerHTML = skills.length ? skills.map((skill,index) => `<span class="profile-skill">${escapeHtml(skill)}<button class="remove-skill" data-action="remove-skill" data-index="${index}" aria-label="Удалить навык">×</button></span>`).join("") : '<span class="empty-skill-note">Пока навыки не добавлены.</span>';
-  }
-
-  function renderDetails(vacancy) {
-    const match = getMatch(vacancy);
-    const external = safeExternalUrl(vacancy.link);
-    const saved = state.favorites.includes(vacancyKey(vacancy));
-    const skillsHtml = vacancy.skills.length
-      ? `<div class="vacancy-tags">${vacancy.skills.map(skill => `<span class="skill-tag">${escapeHtml(skill)}</span>`).join("")}</div>`
-      : '<p>Источник данных пока не передаёт список навыков для этой вакансии. Поэтому процент совпадения с профилем не рассчитывается.</p>';
-    const description = vacancy.description
-      ? `<p>${escapeHtml(vacancy.description).replace(/\n/g,"<br>")}</p>`
-      : '<p>Полное описание условий и обязанностей доступно в оригинальной публикации на HH.ru. Текущий API передаёт YourHR название, компанию, сведения о зарплате и ссылку на источник.</p>';
-    $("#vacancyDetail").innerHTML = `
-      <article class="detail-card">
-        <div class="detail-head"><div class="company-logo">${escapeHtml((vacancy.company||"?").charAt(0).toLocaleUpperCase("ru-RU"))}</div><div><p class="vacancy-company">${escapeHtml(vacancy.company)}</p><h2 id="detailTitle">${escapeHtml(vacancy.title)}</h2><p>Вакансия из источника HH.ru</p></div></div>
-        <div class="detail-salary">${escapeHtml(formatSalary(vacancy))}</div>
-        <div class="vacancy-meta">${vacancy.location ? `<span class="meta-chip">${escapeHtml(vacancy.location)}</span>` : ""}${vacancy.workFormat ? `<span class="meta-chip">${escapeHtml(vacancy.workFormat)}</span>` : ""}${vacancy.publishedAt ? `<span class="meta-chip">Опубликовано: ${escapeHtml(vacancy.publishedAt)}</span>` : ""}</div>
-        <div class="detail-section"><h3>О вакансии</h3>${description}</div>
-        <div class="detail-section"><h3>Навыки и компетенции</h3>${skillsHtml}</div>
-        <div class="detail-section"><h3>Совпадение с профилем</h3><p>${match === null ? "Процент совпадения пока нельзя определить: профиль или список требований вакансии не заполнен." : `Предварительное совпадение по указанным навыкам составляет ${match}%.`}</p></div>
-        <div class="detail-footer"><button class="button button-outline" data-action="favorite" data-key="${escapeHtml(vacancyKey(vacancy))}">${saved ? "♥ В избранном" : "♡ В избранное"}</button>${external ? `<a class="button button-primary" href="${escapeHtml(external)}" target="_blank" rel="noopener noreferrer">Открыть на HH.ru ↗</a>` : ""}</div>
-      </article>`;
-  }
-
-  function updateFavoriteCount() {
-    $("#favoriteCount").textContent = state.favorites.length;
-  }
-
-  function renderAll() {
-    applyFilters();
-    renderCompanies();
-    renderRanking();
-    renderFavorites();
-    renderProfile();
-  }
-
-  function switchView(view) {
-    const target = document.getElementById(`view-${view}`);
-    if (!target) return;
-    state.currentView = view;
-    $$(".view").forEach(section => section.classList.toggle("active", section.id === `view-${view}`));
-    $$("[data-view-link]").forEach(button => button.classList.toggle("active", button.dataset.viewLink === view));
-    $("#hero").hidden = view === "detail";
-    $(".quick-stats").hidden = view === "detail";
-    $("#menuToggle").setAttribute("aria-expanded", "false");
-    $(".main-nav").classList.remove("open");
-    if (view === "companies") renderCompanies();
-    if (view === "ranking") renderRanking();
-    if (view === "favorites") renderFavorites();
-    if (view === "profile") renderProfile();
-    window.scrollTo({top: 0, behavior: "smooth"});
-  }
-
-  async function openDetails(key) {
-    const vacancy = state.allVacancies.find(item => vacancyKey(item) === String(key));
-    if (!vacancy) return;
-    state.selectedVacancy = vacancy;
-    renderDetails(vacancy);
-    switchView("detail");
-
-    // The current API has a separate detail endpoint. Use it when an API record has an id;
-    // keep the already loaded card data visible if the request fails.
-    if (state.source === "api" && vacancy.id !== null && vacancy.id !== undefined) {
-      try {
-        const response = await fetchWithTimeout(`${API_VACANCIES_URL}/${encodeURIComponent(vacancy.id)}`, {
-          headers: { Accept: "application/json" }
-        }, 7000);
-        if (!response.ok) return;
-        const details = await response.json();
-        const enriched = normalizeVacancy({ ...vacancy, ...details });
-        state.selectedVacancy = enriched;
-        const index = state.allVacancies.findIndex(item => vacancyKey(item) === String(key));
-        if (index >= 0) state.allVacancies[index] = enriched;
-        renderDetails(enriched);
-      } catch (error) {
-        console.info("YourHR: показываем доступные поля карточки, подробный запрос не выполнен", error);
-      }
-    }
-  }
-
-  function toggleFavorite(key) {
-    const normalizedKey = String(key);
-    if (state.favorites.includes(normalizedKey)) {
-      state.favorites = state.favorites.filter(item => item !== normalizedKey);
-      showToast("Вакансия удалена из избранного");
+    if (from != null && to != null) {
+        result = `${formatNumber(from)}–${formatNumber(to)}`;
+    } else if (from != null) {
+        result = `от ${formatNumber(from)}`;
     } else {
-      state.favorites.push(normalizedKey);
-      showToast("Вакансия добавлена в избранное");
+        result = `до ${formatNumber(to)}`;
     }
-    writeStorage(STORAGE.favorites, state.favorites);
+
+    return `${result} ${currency}`.trim();
+}
+
+
+function getWorkFormat(vacancy) {
+    return vacancy.work_format || "Формат не указан";
+}
+
+
+function getVacancyId(vacancy) {
+    return String(vacancy.id);
+}
+
+
+/* =========================================================
+   ЛОКАЛЬНЫЕ ДАННЫЕ
+   ========================================================= */
+
+function loadLocalData() {
+    try {
+        const savedProfile = localStorage.getItem(PROFILE_KEY);
+
+        if (savedProfile) {
+            const parsed = JSON.parse(savedProfile);
+
+            state.profile = {
+                ...state.profile,
+                ...parsed,
+                skills: Array.isArray(parsed.skills)
+                    ? parsed.skills
+                    : [],
+            };
+        }
+    } catch (error) {
+        console.error("Не удалось загрузить профиль:", error);
+    }
+
+    try {
+        const savedFavorites = localStorage.getItem(FAVORITES_KEY);
+
+        if (savedFavorites) {
+            const parsed = JSON.parse(savedFavorites);
+
+            state.favorites = Array.isArray(parsed)
+                ? parsed.map(String)
+                : [];
+        }
+    } catch (error) {
+        console.error("Не удалось загрузить избранное:", error);
+    }
+
     updateFavoriteCount();
+}
+
+
+function saveProfile() {
+    localStorage.setItem(
+        PROFILE_KEY,
+        JSON.stringify(state.profile)
+    );
+}
+
+
+function saveFavorites() {
+    localStorage.setItem(
+        FAVORITES_KEY,
+        JSON.stringify(state.favorites)
+    );
+
+    updateFavoriteCount();
+}
+
+
+function updateFavoriteCount() {
+    const counter = document.getElementById("favoriteCount");
+
+    if (counter) {
+        counter.textContent = state.favorites.length;
+    }
+}
+
+
+function isFavorite(vacancyId) {
+    return state.favorites.includes(String(vacancyId));
+}
+
+
+function toggleFavorite(vacancyId) {
+    const id = String(vacancyId);
+
+    if (isFavorite(id)) {
+        state.favorites = state.favorites.filter(
+            (favoriteId) => favoriteId !== id
+        );
+    } else {
+        state.favorites.push(id);
+    }
+
+    saveFavorites();
+
     renderVacancies();
     renderFavorites();
-    if (state.selectedVacancy) renderDetails(state.selectedVacancy);
-  }
+}
 
-  function showToast(message) {
-    const toast = $("#toast");
-    toast.textContent = message;
-    toast.classList.add("show");
-    window.clearTimeout(showToast.timeoutId);
-    showToast.timeoutId = window.setTimeout(() => toast.classList.remove("show"), 2400);
-  }
 
-  function saveProfile(event) {
-    event.preventDefault();
-    state.profile = {
-      ...state.profile,
-      name: $("#profileName").value.trim(),
-      email: $("#profileEmail").value.trim(),
-      role: $("#profileRole").value.trim(),
-      format: $("#profileFormat").value
+/* =========================================================
+   ЗАГРУЗКА ВАКАНСИЙ
+   ========================================================= */
+
+async function loadVacancies() {
+    try {
+        const data = await fetchJSON(API.vacancies);
+
+        state.vacancies = Array.isArray(data)
+            ? data
+            : (data.items || []);
+
+        renderVacancies();
+        renderFavorites();
+
+    } catch (error) {
+        console.error("Ошибка загрузки вакансий:", error);
+
+        const vacanciesList = document.getElementById("vacanciesList");
+
+        if (vacanciesList) {
+            vacanciesList.innerHTML = `
+                <p class="error-message">
+                    Не удалось загрузить вакансии.
+                    Проверь подключение к серверу.
+                </p>
+            `;
+        }
+
+        const favoritesList = document.getElementById("favoritesList");
+
+        if (favoritesList) {
+            favoritesList.innerHTML = `
+                <p class="error-message">
+                    Не удалось загрузить данные избранного.
+                </p>
+            `;
+        }
+    }
+}
+
+
+/* =========================================================
+   ЗАГРУЗКА НАВЫКОВ ИЗ ПРОФИЛЯ
+   ========================================================= */
+
+async function loadProfileSkillsForMatching() {
+    try {
+        const response = await fetch(`${API_BASE_URL}/profile-data`, {
+            method: "GET",
+            credentials: "include",
+        });
+
+        if (!response.ok) {
+            return;
+        }
+
+        const data = await response.json();
+
+        state.profile.skills = (data.skills || [])
+            .map(getSkillName)
+            .filter(Boolean);
+
+        saveProfile();
+
+        renderVacancies();
+        renderFavorites();
+
+    } catch (error) {
+        console.error(
+            "Не удалось загрузить навыки профиля:",
+            error
+        );
+    }
+}
+
+
+/* =========================================================
+   РАСЧЁТ СОВПАДЕНИЯ С ВАКАНСИЕЙ
+   ========================================================= */
+
+function getMatch(vacancy) {
+    const profileSkills = state.profile.skills || [];
+    const vacancySkills = getVacancySkills(vacancy);
+
+    if (!profileSkills.length || !vacancySkills.length) {
+        return null;
+    }
+
+    const normalizedProfileSkills = new Set(
+        profileSkills.map(normalizeText)
+    );
+
+    const matchedCount = vacancySkills.filter((skill) =>
+        normalizedProfileSkills.has(normalizeText(skill))
+    ).length;
+
+    return Math.round(
+        (matchedCount / vacancySkills.length) * 100
+    );
+}
+
+
+/* =========================================================
+   СОРТИРОВКА ВАКАНСИЙ
+   ========================================================= */
+
+function getVacancySalaryValue(vacancy) {
+    const from = vacancy.salary_from;
+    const to = vacancy.salary_to;
+
+    if (from != null && to != null) {
+        return (Number(from) + Number(to)) / 2;
+    }
+
+    if (from != null) {
+        return Number(from);
+    }
+
+    if (to != null) {
+        return Number(to);
+    }
+
+    return null;
+}
+
+
+function getVacancyDateValue(vacancy) {
+    if (!vacancy.published_at) {
+        return 0;
+    }
+
+    const timestamp = new Date(vacancy.published_at).getTime();
+
+    return Number.isNaN(timestamp) ? 0 : timestamp;
+}
+
+
+function sortVacancies(vacancies) {
+    const result = [...vacancies];
+
+    if (state.sort === "match") {
+        result.sort((a, b) => {
+            const matchA = getMatch(a);
+            const matchB = getMatch(b);
+
+            return (matchB ?? -1) - (matchA ?? -1);
+        });
+    }
+
+    if (state.sort === "salary") {
+        result.sort((a, b) => {
+            const salaryA = getVacancySalaryValue(a);
+            const salaryB = getVacancySalaryValue(b);
+
+            if (salaryA == null) return 1;
+            if (salaryB == null) return -1;
+
+            return salaryB - salaryA;
+        });
+    }
+
+    if (state.sort === "salary-asc") {
+        result.sort((a, b) => {
+            const salaryA = getVacancySalaryValue(a);
+            const salaryB = getVacancySalaryValue(b);
+
+            if (salaryA == null) return 1;
+            if (salaryB == null) return -1;
+
+            return salaryA - salaryB;
+        });
+    }
+
+    if (state.sort === "date") {
+        result.sort((a, b) =>
+            getVacancyDateValue(b) - getVacancyDateValue(a)
+        );
+    }
+
+    return result;
+}
+
+
+/* =========================================================
+   КАРТОЧКА ВАКАНСИИ
+   ========================================================= */
+
+function renderVacancyCard(vacancy) {
+    const id = getVacancyId(vacancy);
+    const favorite = isFavorite(id);
+    const match = getMatch(vacancy);
+
+    const skills = getVacancySkills(vacancy);
+
+    const skillsHTML = skills.length
+        ? skills.slice(0, 6).map((skill) => `
+            <span class="skill-tag">${escapeHTML(skill)}</span>
+        `).join("")
+        : `<span class="muted-text">Навыки не указаны</span>`;
+
+    const matchHTML = match === null
+        ? ""
+        : `
+            <div class="match-score">
+                <span>Совпадение с профилем</span>
+                <strong>${match}%</strong>
+            </div>
+        `;
+
+    const linkHTML = vacancy.link
+        ? `
+            <a
+                href="${escapeHTML(vacancy.link)}"
+                class="btn btn-secondary"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                Открыть вакансию
+            </a>
+        `
+        : "";
+
+    return `
+        <article class="vacancy-card" data-vacancy-id="${escapeHTML(id)}">
+            <div class="vacancy-card-top">
+                <span class="vacancy-source">
+                    ${escapeHTML(vacancy.source || "Вакансия")}
+                </span>
+
+                <button
+                    type="button"
+                    class="favorite-button ${favorite ? "is-favorite" : ""}"
+                    data-action="favorite"
+                    data-id="${escapeHTML(id)}"
+                    aria-label="${favorite ? "Удалить из избранного" : "Добавить в избранное"}"
+                    title="${favorite ? "Удалить из избранного" : "Добавить в избранное"}"
+                >
+                    ${favorite ? "♥" : "♡"}
+                </button>
+            </div>
+
+            <h3 class="vacancy-title">
+                ${escapeHTML(vacancy.title)}
+            </h3>
+
+            <p class="vacancy-company">
+                ${escapeHTML(vacancy.company)}
+            </p>
+
+            <div class="vacancy-salary">
+                ${escapeHTML(getSalary(vacancy))}
+            </div>
+
+            <div class="vacancy-meta">
+                <span>${escapeHTML(getWorkFormat(vacancy))}</span>
+                ${vacancy.published_at
+                    ? `<span>${escapeHTML(formatDate(vacancy.published_at))}</span>`
+                    : ""}
+            </div>
+
+            ${matchHTML}
+
+            <div class="vacancy-skills">
+                ${skillsHTML}
+            </div>
+
+            <div class="vacancy-actions">
+                <button
+                    type="button"
+                    class="btn btn-primary"
+                    data-action="details"
+                    data-id="${escapeHTML(id)}"
+                >
+                    Подробнее
+                </button>
+
+                ${linkHTML}
+            </div>
+        </article>
+    `;
+}
+
+
+/* =========================================================
+   ФИЛЬТРАЦИЯ И ОТОБРАЖЕНИЕ ВАКАНСИЙ
+   ========================================================= */
+
+function getFilteredVacancies() {
+    let vacancies = [...state.vacancies];
+
+    if (state.search) {
+        const query = normalizeText(state.search);
+
+        vacancies = vacancies.filter((vacancy) => {
+            return (
+                normalizeText(vacancy.title).includes(query) ||
+                normalizeText(vacancy.company).includes(query)
+            );
+        });
+    }
+
+    if (state.companyFilter) {
+        const company = normalizeText(state.companyFilter);
+
+        vacancies = vacancies.filter((vacancy) =>
+            normalizeText(vacancy.company).includes(company)
+        );
+    }
+
+    if (state.salaryFilter) {
+        const minimumSalary = Number(state.salaryFilter);
+
+        vacancies = vacancies.filter((vacancy) => {
+            const from = vacancy.salary_from;
+            const to = vacancy.salary_to;
+
+            if (from != null) {
+                return from >= minimumSalary ||
+                    (to != null && to >= minimumSalary);
+            }
+
+            return to != null && to >= minimumSalary;
+        });
+    }
+
+    return sortVacancies(vacancies);
+}
+
+
+function renderVacancies() {
+    const list = document.getElementById("vacanciesList");
+
+    if (!list) {
+        return;
+    }
+
+    const vacancies = getFilteredVacancies();
+
+    const count = document.getElementById("vacanciesCount");
+    const empty = document.getElementById("vacanciesEmpty");
+
+    if (count) {
+        count.textContent = `Найдено вакансий: ${vacancies.length}`;
+    }
+
+    if (empty) {
+        empty.hidden = vacancies.length !== 0;
+    }
+
+    if (!vacancies.length) {
+        list.innerHTML = "";
+        return;
+    }
+
+    list.innerHTML = vacancies
+        .map(renderVacancyCard)
+        .join("");
+}
+
+
+/* =========================================================
+   ПОДРОБНАЯ ИНФОРМАЦИЯ О ВАКАНСИИ
+   ========================================================= */
+
+
+function openVacancyModal(vacancyId) {
+    const vacancy = state.vacancies.find(
+        (item) => String(item.id) === String(vacancyId)
+    ) || state.favoritesData?.find(
+        (item) => String(item.id) === String(vacancyId)
+    );
+
+    if (!vacancy) {
+        console.error("Вакансия не найдена:", vacancyId);
+        return;
+    }
+
+    const modal = document.getElementById("vacancyModal");
+    const content = document.getElementById("vacancyModalContent");
+
+    if (!modal || !content) {
+        return;
+    }
+
+    // Преобразуем HTML-описание источника в безопасный обычный текст.
+    function cleanText(value) {
+        if (!value) return "";
+
+        return String(value)
+            .replace(/<br\s*\/?>/gi, "\n")
+            .replace(/<\/(p|div|li|h[1-6])>/gi, "\n")
+            .replace(/<[^>]*>/g, " ")
+            .replace(/&nbsp;/gi, " ")
+            .replace(/&amp;/gi, "&")
+            .replace(/&quot;/gi, '"')
+            .replace(/&#39;|&#039;/gi, "'")
+            .replace(/&lt;/gi, "<")
+            .replace(/&gt;/gi, ">")
+            .replace(/[ \t]+/g, " ")
+            .replace(/\n\s*\n+/g, "\n\n")
+            .trim();
+    }
+
+    function infoRow(label, value) {
+        if (value === null || value === undefined || value === "") {
+            return "";
+        }
+
+        return `
+            <div class="modal-info-row">
+                <strong>${escapeHTML(label)}:</strong>
+                <span>${escapeHTML(value)}</span>
+            </div>
+        `;
+    }
+
+    const skills = getVacancySkills(vacancy);
+
+    const skillsHTML = skills.length
+        ? skills.map((skill) => `
+            <span class="skill-tag">${escapeHTML(skill)}</span>
+        `).join("")
+        : "<p>Навыки не указаны.</p>";
+
+    const match = getMatch(vacancy);
+
+    const description = cleanText(
+        vacancy.description ||
+        vacancy.snippet ||
+        vacancy.text ||
+        ""
+    );
+
+    const requirements = cleanText(
+        vacancy.requirements || ""
+    );
+
+    const responsibilities = cleanText(
+        vacancy.responsibilities || ""
+    );
+
+    content.innerHTML = `
+        <span class="section-label">ИНФОРМАЦИЯ О ВАКАНСИИ</span>
+
+        <h2>${escapeHTML(vacancy.title || "Вакансия")}</h2>
+
+        <p class="vacancy-company">
+            ${escapeHTML(vacancy.company || "Компания не указана")}
+        </p>
+
+        ${infoRow("Зарплата", getSalary(vacancy))}
+        ${infoRow("Формат работы", getWorkFormat(vacancy))}
+        ${infoRow("Источник", vacancy.source || "Не указан")}
+        ${infoRow("Опыт работы", vacancy.experience)}
+        ${infoRow("Тип занятости", vacancy.employment)}
+        ${infoRow("График работы", vacancy.schedule)}
+        ${infoRow("Местоположение", vacancy.address || vacancy.area)}
+
+        ${vacancy.published_at
+            ? infoRow("Дата публикации", formatDate(vacancy.published_at))
+            : ""}
+
+        ${match !== null
+            ? infoRow("Совпадение с навыками профиля", `${match}%`)
+            : ""}
+
+        ${description ? `
+            <section class="vacancy-modal-section">
+                <h3>Описание вакансии</h3>
+                <p>${escapeHTML(description).replace(/\n/g, "<br>")}</p>
+            </section>
+        ` : ""}
+
+        ${requirements ? `
+            <section class="vacancy-modal-section">
+                <h3>Требования</h3>
+                <p>${escapeHTML(requirements).replace(/\n/g, "<br>")}</p>
+            </section>
+        ` : ""}
+
+        ${responsibilities ? `
+            <section class="vacancy-modal-section">
+                <h3>Обязанности</h3>
+                <p>${escapeHTML(responsibilities).replace(/\n/g, "<br>")}</p>
+            </section>
+        ` : ""}
+
+        <section class="vacancy-modal-section">
+            <h3>Навыки</h3>
+            <div class="vacancy-skills">${skillsHTML}</div>
+        </section>
+
+        <div class="modal-actions">
+            <button
+                type="button"
+                class="btn btn-primary"
+                data-action="favorite"
+                data-id="${escapeHTML(vacancy.id)}"
+            >
+                ${isFavorite(vacancy.id)
+                    ? "Удалить из избранного"
+                    : "Добавить в избранное"}
+            </button>
+
+            ${vacancy.link ? `
+                <a
+                    href="${escapeHTML(vacancy.link)}"
+                    class="btn btn-secondary"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >
+                    Перейти к вакансии
+                </a>
+            ` : ""}
+        </div>
+    `;
+
+    modal.hidden = false;
+    modal.classList.add("is-open");
+}
+
+
+
+function closeVacancyModal() {
+    const modal = document.getElementById("vacancyModal");
+
+    if (modal) {
+        modal.hidden = true;
+        modal.classList.remove("is-open");
+    }
+}
+
+
+/* =========================================================
+   ИЗБРАННОЕ
+   ========================================================= */
+
+function renderFavorites() {
+    const list = document.getElementById("favoritesList");
+
+    if (!list) {
+        return;
+    }
+
+    const favoriteVacancies = state.vacancies.filter(
+        (vacancy) => isFavorite(vacancy.id)
+    );
+
+    const count = document.getElementById("favoritesCount");
+    const empty = document.getElementById("favoritesEmpty");
+
+    if (count) {
+        count.textContent = `Сохранено вакансий: ${favoriteVacancies.length}`;
+    }
+
+    if (empty) {
+        empty.hidden = favoriteVacancies.length !== 0;
+    }
+
+    if (!favoriteVacancies.length) {
+        list.innerHTML = "";
+        return;
+    }
+
+    list.innerHTML = favoriteVacancies
+        .map(renderVacancyCard)
+        .join("");
+}
+
+
+/* =========================================================
+   ОБРАБОТЧИКИ КАРТОЧЕК
+   ========================================================= */
+
+function handleVacancyListClick(event) {
+    const button = event.target.closest("[data-action]");
+
+    if (!button) {
+        return;
+    }
+
+    const action = button.dataset.action;
+    const id = button.dataset.id;
+
+    if (action === "favorite") {
+        toggleFavorite(id);
+    }
+
+    if (action === "details") {
+        openVacancyModal(id);
+    }
+}
+
+
+/* =========================================================
+   ФИЛЬТРЫ И СОРТИРОВКА ВАКАНСИЙ
+   ========================================================= */
+
+function initVacancyFilters() {
+    const search = document.getElementById("vacancySearch");
+    const company = document.getElementById("companyFilter");
+    const salary = document.getElementById("salaryFilter");
+
+    const apply = document.getElementById("applyFilters");
+    const clear = document.getElementById("clearFilters");
+    const sort = document.getElementById("vacancySort");
+
+    if (search) {
+        search.addEventListener("input", () => {
+            state.search = search.value;
+            renderVacancies();
+        });
+    }
+
+    if (sort) {
+        sort.value = state.sort;
+
+        sort.addEventListener("change", () => {
+            state.sort = sort.value;
+            renderVacancies();
+        });
+    }
+
+    if (apply) {
+        apply.addEventListener("click", () => {
+            state.companyFilter = company?.value.trim() || "";
+            state.salaryFilter = salary?.value.trim() || "";
+
+            renderVacancies();
+        });
+    }
+
+    if (clear) {
+        clear.addEventListener("click", () => {
+            if (search) search.value = "";
+            if (company) company.value = "";
+            if (salary) salary.value = "";
+
+            state.search = "";
+            state.companyFilter = "";
+            state.salaryFilter = "";
+
+            state.sort = "match";
+
+            if (sort) {
+                sort.value = "match";
+            }
+
+            renderVacancies();
+        });
+    }
+}
+
+
+/* =========================================================
+   ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ
+   ========================================================= */
+
+function updateProfileDisplayName() {
+    const displayName = document.getElementById("profileDisplayName");
+
+    if (!displayName) {
+        return;
+    }
+
+    displayName.textContent =
+        state.profile.name.trim() || "Мой профиль";
+}
+
+
+function fillProfileForm() {
+    const name = document.getElementById("profileName");
+    const lastName = document.getElementById("profileLastName");
+    const email = document.getElementById("profileEmail");
+    const role = document.getElementById("profileRole");
+    const format = document.getElementById("profileFormat");
+
+    if (name) name.value = state.profile.name || "";
+    if (lastName) lastName.value = state.profile.lastName || "";
+    if (email) email.value = state.profile.email || "";
+    if (role) role.value = state.profile.role || "";
+    if (format) format.value = state.profile.format || "";
+
+    renderProfileSkills();
+    updateProfileDisplayName();
+}
+
+
+/*
+   Сервер — главный источник данных профиля.
+   localStorage используется только как локальный кэш.
+*/
+
+async function loadProfileFromServer() {
+    const message = document.getElementById("profileMessage");
+
+    try {
+        const authResponse = await fetch(`${API_BASE_URL}/auth/me`, {
+            method: "GET",
+            credentials: "include",
+        });
+
+        const authData = await authResponse.json();
+
+        if (!authResponse.ok) {
+            throw new Error(
+                authData.detail || "Не удалось проверить авторизацию."
+            );
+        }
+
+        if (!authData.authenticated) {
+            if (message) {
+                message.textContent = "Войди в аккаунт, чтобы заполнить профиль.";
+            }
+
+            return;
+        }
+
+        const response = await fetch(`${API_BASE_URL}/profile-data`, {
+            method: "GET",
+            credentials: "include",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(
+                data.detail || "Не удалось загрузить профиль из базы данных."
+            );
+        }
+
+        const user = data.user || {};
+
+        state.profile.name = user.first_name || "";
+        state.profile.lastName = user.last_name || "";
+        state.profile.email = user.email || "";
+        state.profile.format = user.work_format || "";
+
+        state.profile.role = (data.professions || [])
+            .map((item) => item.name)
+            .filter(Boolean)
+            .join(", ");
+
+        state.profile.skills = (data.skills || [])
+            .map((item) => item.name)
+            .filter(Boolean);
+
+        saveProfile();
+        fillProfileForm();
+
+        if (message) {
+            message.textContent = "";
+        }
+
+    } catch (error) {
+        console.error("Ошибка загрузки профиля:", error);
+
+        if (message) {
+            message.textContent = error.message;
+        }
+    }
+}
+
+
+function renderProfileSkills() {
+    const container = document.getElementById("profileSkills");
+
+    if (!container) {
+        return;
+    }
+
+    container.innerHTML = state.profile.skills.map((skill) => `
+        <button
+            type="button"
+            class="selected-skill-chip"
+            data-remove-profile-skill="${escapeHTML(skill)}"
+        >
+            ${escapeHTML(skill)} <span>×</span>
+        </button>
+    `).join("");
+
+    container.querySelectorAll("[data-remove-profile-skill]").forEach((button) => {
+        button.addEventListener("click", () => {
+            const skill = button.dataset.removeProfileSkill;
+
+            state.profile.skills = state.profile.skills.filter(
+                (item) => item !== skill
+            );
+
+            saveProfile();
+            renderProfileSkills();
+        });
+    });
+}
+
+
+function addProfileSkill(skill) {
+    const normalized = normalizeText(skill);
+
+    if (!normalized) {
+        return;
+    }
+
+    const exists = state.profile.skills.some(
+        (item) => normalizeText(item) === normalized
+    );
+
+    if (!exists) {
+        state.profile.skills.push(skill.trim());
+        saveProfile();
+        renderProfileSkills();
+    }
+
+    const input = document.getElementById("profileSkillInput");
+    const suggestions = document.getElementById("skillSuggestions");
+
+    if (input) input.value = "";
+
+    if (suggestions) {
+        suggestions.innerHTML = "";
+        suggestions.hidden = true;
+    }
+}
+
+
+async function searchProfileSkills(query) {
+    const suggestions = document.getElementById("skillSuggestions");
+
+    if (!suggestions) {
+        return;
+    }
+
+    if (!query.trim()) {
+        suggestions.hidden = true;
+        suggestions.innerHTML = "";
+        return;
+    }
+
+    try {
+        const url = `${API.skills}?q=${encodeURIComponent(query)}&limit=20`;
+        const data = await fetchJSON(url);
+
+        const skills = data.items || [];
+
+        if (!skills.length) {
+            suggestions.innerHTML = `
+                <div class="suggestion-empty">
+                    Навыки не найдены
+                </div>
+            `;
+            suggestions.hidden = false;
+            return;
+        }
+
+        suggestions.innerHTML = skills.map((skill) => `
+            <button
+                type="button"
+                class="skill-suggestion"
+                data-skill-name="${escapeHTML(skill.name)}"
+            >
+                ${escapeHTML(skill.name)}
+            </button>
+        `).join("");
+
+        suggestions.hidden = false;
+
+        suggestions.querySelectorAll("[data-skill-name]").forEach((button) => {
+            button.addEventListener("click", () => {
+                addProfileSkill(button.dataset.skillName);
+            });
+        });
+
+    } catch (error) {
+        console.error("Ошибка поиска навыков:", error);
+    }
+}
+
+
+/* =========================================================
+   СОХРАНЕНИЕ ПРОФИЛЯ В SQLITE
+   ========================================================= */
+
+async function saveProfileToServer() {
+    const message = document.getElementById("profileMessage");
+
+    const professions = state.profile.role
+        .split(/[,;\n]/)
+        .map((item) => item.trim())
+        .filter(Boolean);
+
+    const payload = {
+        first_name: state.profile.name,
+        last_name: state.profile.lastName,
+        work_format: state.profile.format,
+        professions: professions,
+        skills: state.profile.skills,
     };
-    writeStorage(STORAGE.profile, state.profile);
-    renderProfile();
-    $("#profileFeedback").textContent = "Профиль сохранён в этом браузере.";
-    applyFilters();
-  }
 
-  function addSkill(event) {
-    event.preventDefault();
-    const input = $("#skillInput");
-    const value = input.value.trim();
-    if (!value) return;
-    if (!Array.isArray(state.profile.skills)) state.profile.skills = [];
-    const exists = state.profile.skills.some(skill => normalizeText(skill) === normalizeText(value));
-    if (exists) {
-      showToast("Этот навык уже есть в профиле");
-      return;
-    }
-    state.profile.skills.push(value);
-    writeStorage(STORAGE.profile, state.profile);
-    input.value = "";
-    renderProfile();
-    applyFilters();
-  }
+    try {
+        const response = await fetch(`${API_BASE_URL}/profile-data`, {
+            method: "PUT",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        });
 
-  function handleClick(event) {
-    const viewLink = event.target.closest("[data-view-link]");
-    if (viewLink) {
-      event.preventDefault();
-      switchView(viewLink.dataset.viewLink);
-      return;
-    }
-    const action = event.target.closest("[data-action]");
-    if (!action) return;
-    const kind = action.dataset.action;
-    if (kind === "favorite") toggleFavorite(action.dataset.key);
-    if (kind === "details") openDetails(action.dataset.key);
-    if (kind === "company-filter") {
-      $("#companyFilter").value = action.dataset.company;
-      switchView("vacancies");
-      applyFilters();
-    }
-    if (kind === "remove-skill") {
-      state.profile.skills.splice(Number(action.dataset.index), 1);
-      writeStorage(STORAGE.profile, state.profile);
-      renderProfile();
-      applyFilters();
-    }
-  }
+        const result = await response.json();
 
-  function openAuthDialog() {
-    const dialog = $("#authDialog");
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else showToast("Демонстрационный профиль можно заполнить во вкладке «Мой профиль».");
-  }
+        if (!response.ok) {
+            throw new Error(
+                result.detail || result.message || "Не удалось сохранить профиль."
+            );
+        }
 
-  function bindEvents() {
-    document.addEventListener("click", handleClick);
-    $("#searchInput").addEventListener("input", applyFilters);
-    $("#companyFilter").addEventListener("change", applyFilters);
-    $("#salaryFilter").addEventListener("input", applyFilters);
-    $("#sortSelect").addEventListener("change", applyFilters);
-    $("#resetFilters").addEventListener("click", () => {
-      $("#searchInput").value = "";
-      $("#companyFilter").value = "";
-      $("#salaryFilter").value = "";
-      $("#sortSelect").value = "default";
-      applyFilters();
-    });
-    $("#refreshButton").addEventListener("click", loadVacancies);
-    $("#showMoreButton").addEventListener("click", () => {
-      state.shownCount += PAGE_SIZE;
-      renderVacancies();
-    });
-    $("#companySearch").addEventListener("input", renderCompanies);
-    $("#profileForm").addEventListener("submit", saveProfile);
-    $("#addSkillForm").addEventListener("submit", addSkill);
-    $("#backToVacancies").addEventListener("click", () => switchView("vacancies"));
-    $("#menuToggle").addEventListener("click", () => {
-      const open = $(".main-nav").classList.toggle("open");
-      $("#menuToggle").setAttribute("aria-expanded", String(open));
-    });
-    $("#demoAuthForm").addEventListener("submit", event => {
-      event.preventDefault();
-      state.profile.name = $("#authName").value.trim();
-      state.profile.email = $("#authEmail").value.trim();
-      writeStorage(STORAGE.profile, state.profile);
-      renderProfile();
-      $("#authDialog").close();
-      switchView("profile");
-      showToast("Демонстрационный профиль создан");
-    });
-    $("#profileShortcut").addEventListener("click", () => {
-      if (state.profile.name || state.profile.email) switchView("profile");
-      else openAuthDialog();
-    });
-    document.addEventListener("keydown", event => {
-      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        if (result.success === false) {
+            throw new Error(
+                result.message || "Сервер не сохранил профиль."
+            );
+        }
+
+        saveProfile();
+        updateProfileDisplayName();
+
+        if (message) {
+            message.textContent =
+                result.message || "Профиль успешно сохранён!";
+        }
+
+        return true;
+
+    } catch (error) {
+        console.error("Ошибка сохранения профиля:", error);
+
+        if (message) {
+            message.textContent = error.message;
+        }
+
+        return false;
+    }
+}
+
+
+/* =========================================================
+   ИНИЦИАЛИЗАЦИЯ ПРОФИЛЯ
+   ========================================================= */
+
+function initProfile() {
+    const form = document.getElementById("profileForm");
+    const skillInput = document.getElementById("profileSkillInput");
+
+    if (!form) {
+        return;
+    }
+
+    fillProfileForm();
+
+    loadProfileFromServer();
+
+    const nameInput = document.getElementById("profileName");
+
+    if (nameInput) {
+        nameInput.addEventListener("input", () => {
+            state.profile.name = nameInput.value;
+            updateProfileDisplayName();
+        });
+    }
+
+    form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        switchView("vacancies");
-        $("#searchInput").focus();
-      }
-      if (event.key === "Escape" && state.currentView === "detail") switchView("vacancies");
+
+        const button = form.querySelector('button[type="submit"]');
+
+        state.profile.name =
+            document.getElementById("profileName")?.value.trim() || "";
+
+        state.profile.lastName =
+            document.getElementById("profileLastName")?.value.trim() || "";
+
+        state.profile.role =
+            document.getElementById("profileRole")?.value.trim() || "";
+
+        state.profile.format =
+            document.getElementById("profileFormat")?.value || "";
+
+        updateProfileDisplayName();
+
+        if (button) {
+            button.disabled = true;
+            button.textContent = "Сохраняем...";
+        }
+
+        const saved = await saveProfileToServer();
+
+        if (button) {
+            button.disabled = false;
+            button.textContent = "Сохранить изменения";
+        }
+
+        if (!saved) {
+            return;
+        }
     });
-  }
 
-  async function init() {
-    bindEvents();
-    renderProfile();
-    updateFavoriteCount();
-    await loadVacancies();
-  }
+    if (skillInput) {
+        let searchTimeout;
 
-  document.addEventListener("DOMContentLoaded", init);
-})();
+        skillInput.addEventListener("input", () => {
+            clearTimeout(searchTimeout);
+
+            searchTimeout = setTimeout(() => {
+                searchProfileSkills(skillInput.value);
+            }, 250);
+        });
+
+        skillInput.addEventListener("keydown", (event) => {
+            if (event.key === "Enter") {
+                event.preventDefault();
+
+                const firstSuggestion = document.querySelector(
+                    ".skill-suggestion"
+                );
+
+                if (firstSuggestion) {
+                    addProfileSkill(firstSuggestion.dataset.skillName);
+                }
+            }
+        });
+    }
+}
+
+
+/* =========================================================
+   КОМПАНИИ
+   ========================================================= */
+
+
+function renderCompanyCard(company, index = null) {
+    const name = company.name || "Компания";
+
+    const initials = name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((word) => word[0] || "")
+        .join("")
+        .toUpperCase();
+
+    const isTop = index !== null;
+
+    const rankHTML = isTop
+        ? `
+            <span class="company-rank">
+                <span class="rank-number">${index + 1}</span>
+                <span>Место в рейтинге</span>
+            </span>
+        `
+        : "";
+
+    const websiteHTML = company.website
+        ? `
+            <a
+                href="${escapeHTML(company.website)}"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="company-website"
+            >
+                <span>Перейти на сайт</span>
+                <span class="company-website-arrow">↗</span>
+            </a>
+        `
+        : `
+            <span class="company-no-website">
+                Сайт не указан
+            </span>
+        `;
+
+    return `
+        <article class="company-card ${isTop ? "company-card-top" : ""}">
+
+            <div class="company-card-header">
+                <div class="company-icon">
+                    ${escapeHTML(initials)}
+                </div>
+
+                ${rankHTML}
+            </div>
+
+            <div class="company-card-content">
+                <span class="company-card-label">
+                    ${isTop ? "ПОПУЛЯРНЫЙ РАБОТОДАТЕЛЬ" : "РАБОТОДАТЕЛЬ"}
+                </span>
+
+                <h3>${escapeHTML(name)}</h3>
+
+                <p class="company-description">
+                    ${escapeHTML(
+                        company.description ||
+                        "Компания размещает вакансии и приглашает специалистов."
+                    )}
+                </p>
+            </div>
+
+            <div class="company-card-footer">
+                <div class="company-vacancies-count">
+                    <div class="company-vacancies-icon">▤</div>
+                    <div>
+                        <strong>
+                            ${formatNumber(company.vacancies_count || 0)}
+                        </strong>
+                        <span>активных вакансий</span>
+                    </div>
+                </div>
+
+                ${websiteHTML}
+            </div>
+
+        </article>
+    `;
+}
+
+async function loadCompanies() {
+    const list = document.getElementById("companiesList");
+
+    if (!list) {
+        return;
+    }
+
+    try {
+        const data = await fetchJSON(API.companies);
+
+        state.companies = data.items || [];
+
+        renderCompanies();
+
+    } catch (error) {
+        console.error("Ошибка загрузки компаний:", error);
+
+        list.innerHTML = `
+            <p class="error-message">
+                Не удалось загрузить список компаний.
+            </p>
+        `;
+    }
+}
+
+
+function renderCompanies() {
+    const list = document.getElementById("companiesList");
+
+    if (!list) {
+        return;
+    }
+
+    const search = normalizeText(
+        document.getElementById("companySearch")?.value || ""
+    );
+
+    const companies = state.companies.filter((company) =>
+        normalizeText(company.name).includes(search)
+    );
+
+    const count = document.getElementById("companiesCount");
+    const empty = document.getElementById("companiesEmpty");
+
+    if (count) {
+        count.textContent = `Всего компаний: ${companies.length}`;
+    }
+
+    if (empty) {
+        empty.hidden = companies.length !== 0;
+    }
+
+    list.innerHTML = companies.length
+        ? companies.map((company) => renderCompanyCard(company)).join("")
+        : "";
+}
+
+
+function initCompanySearch() {
+    const input = document.getElementById("companySearch");
+
+    if (input) {
+        input.addEventListener("input", renderCompanies);
+    }
+}
+
+
+async function loadTopCompanies() {
+    const list = document.getElementById("topCompaniesList");
+
+    if (!list) {
+        return;
+    }
+
+    try {
+        const data = await fetchJSON(API.topCompanies);
+
+        state.topCompanies = data.items || [];
+
+        const empty = document.getElementById("topCompaniesEmpty");
+
+        if (empty) {
+            empty.hidden = state.topCompanies.length !== 0;
+        }
+
+        list.innerHTML = state.topCompanies.length
+            ? state.topCompanies
+                .map((company, index) => renderCompanyCard(company, index))
+                .join("")
+            : "";
+
+    } catch (error) {
+        console.error("Ошибка загрузки рейтинга компаний:", error);
+
+        list.innerHTML = `
+            <p class="error-message">
+                Не удалось загрузить рейтинг компаний.
+            </p>
+        `;
+    }
+}
+
+
+/* =========================================================
+   ГЛАВНАЯ СТРАНИЦА: СТАТИСТИКА
+   ========================================================= */
+
+async function loadOverviewStats() {
+    const vacancies = document.getElementById("statVacancies");
+
+    if (!vacancies) {
+        return;
+    }
+
+    try {
+        const stats = await fetchJSON(API.stats);
+
+        const companies = document.getElementById("statCompanies");
+        const skills = document.getElementById("statSkills");
+
+        vacancies.textContent = formatNumber(stats.vacancies || 0);
+
+        if (companies) {
+            companies.textContent = formatNumber(stats.companies || 0);
+        }
+
+        if (skills) {
+            skills.textContent = formatNumber(stats.skills || 0);
+        }
+
+    } catch (error) {
+        console.error("Ошибка загрузки статистики:", error);
+
+        vacancies.textContent = "—";
+    }
+}
+
+
+/* =========================================================
+   ИНИЦИАЛИЗАЦИЯ
+   ========================================================= */
+
+function init() {
+    loadLocalData();
+
+    const vacanciesList = document.getElementById("vacanciesList");
+    const favoritesList = document.getElementById("favoritesList");
+
+    if (vacanciesList || favoritesList) {
+        loadVacancies();
+        loadProfileSkillsForMatching();
+    }
+
+    if (vacanciesList) {
+        initVacancyFilters();
+
+        vacanciesList.addEventListener(
+            "click",
+            handleVacancyListClick
+        );
+    }
+
+    if (favoritesList) {
+        favoritesList.addEventListener(
+            "click",
+            handleVacancyListClick
+        );
+    }
+
+    if (document.getElementById("vacancyModal")) {
+        document.getElementById("closeVacancyModal")
+            ?.addEventListener("click", closeVacancyModal);
+
+        document.getElementById("vacancyModal")
+            ?.addEventListener("click", (event) => {
+                if (event.target.id === "vacancyModal") {
+                    closeVacancyModal();
+                }
+            });
+
+        document.getElementById("vacancyModalContent")
+            ?.addEventListener("click", (event) => {
+                const button = event.target.closest('[data-action="favorite"]');
+
+                if (button) {
+                    toggleFavorite(button.dataset.id);
+
+                    const vacancy = state.vacancies.find(
+                        (item) => String(item.id) === String(button.dataset.id)
+                    );
+
+                    if (vacancy) {
+                        openVacancyModal(vacancy.id);
+                    }
+                }
+            });
+    }
+
+    initProfile();
+
+    if (document.getElementById("companiesList")) {
+        loadCompanies();
+        initCompanySearch();
+    }
+
+    if (document.getElementById("topCompaniesList")) {
+        loadTopCompanies();
+    }
+
+    loadOverviewStats();
+}
+
+
+document.addEventListener("DOMContentLoaded", init);

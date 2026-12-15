@@ -1,0 +1,27 @@
+
+{% extends "base.html" %}
+
+{% block title %}YourHR — топ компаний{% endblock %}
+
+{% block content %}
+<section class="page-heading">
+    <span class="section-label">РЕЙТИНГ РАБОТОДАТЕЛЕЙ</span>
+    <h1>Топ компаний</h1>
+    <p>Компании с наибольшим количеством активных вакансий на платформе.</p>
+</section>
+
+<section class="top-companies-section">
+    <div class="section-heading">
+        <h2>Популярные работодатели</h2>
+        <p>Рейтинг составлен на основе количества вакансий в базе данных.</p>
+    </div>
+
+    <div id="topCompaniesList" class="companies-grid">
+        <p class="loading-message">Формируем рейтинг...</p>
+    </div>
+
+    <p id="topCompaniesEmpty" class="empty-message" hidden>
+        Пока недостаточно данных для формирования рейтинга.
+    </p>
+</section>
+{% endblock %}

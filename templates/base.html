@@ -1,0 +1,198 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#7656d6">
+
+    <title>{% block title %}YourHR — поиск работы{% endblock %}</title>
+
+    <link rel="stylesheet" href="/static/style.css">
+    <script defer src="/static/app.js"></script>
+</head>
+<body>
+
+    <header class="site-header">
+        <div class="header-container">
+
+            <a href="/" class="logo">
+                Your<span>HR</span>
+            </a>
+
+            <nav class="navigation">
+                <a href="/" class="{% if active_page == 'home' %}active{% endif %}">
+                    Главная
+                </a>
+
+                <a href="/vacancies-page" class="{% if active_page == 'vacancies' %}active{% endif %}">
+                    Вакансии
+                </a>
+
+                <a href="/profile" class="{% if active_page == 'profile' %}active{% endif %}">
+                    Мой профиль
+                </a>
+
+                <a href="/favorites" class="{% if active_page == 'favorites' %}active{% endif %}">
+                    Избранное
+                    <span id="favoriteCount" class="favorite-count">0</span>
+                </a>
+
+                <a href="/companies" class="{% if active_page == 'companies' %}active{% endif %}">
+                    Компании
+                </a>
+
+                <a href="/top-companies" class="{% if active_page == 'top_companies' %}active{% endif %}">
+                    Топ компаний
+                </a>
+            </nav>
+
+            <div class="auth-menu" id="authMenu">
+
+                <div id="authGuest">
+                    <a href="/register" class="btn btn-primary">
+                        Регистрация
+                    </a>
+
+                    <a href="/login" class="btn btn-secondary">
+                        Войти
+                    </a>
+                </div>
+
+                <div id="authUser" hidden>
+
+                    <div class="auth-avatar" id="authAvatar">
+                        U
+                    </div>
+
+                    <div class="auth-user-info">
+                        <span id="authGreeting">Пользователь</span>
+                        <span class="auth-user-caption">Личный кабинет</span>
+                    </div>
+
+                    <a href="/profile" class="btn btn-primary">
+                        Профиль
+                    </a>
+
+                    <button
+                        type="button"
+                        id="authLogout"
+                        class="btn btn-secondary"
+                    >
+                        Выйти
+                    </button>
+
+                </div>
+
+            </div>
+
+        </div>
+    </header>
+
+    <main class="main-content">
+        {% block content %}{% endblock %}
+    </main>
+
+    <footer class="site-footer">
+        <div class="footer-container">
+
+            <a href="/" class="logo">
+                Your<span>HR</span>
+            </a>
+
+            <p>Находи возможности. Развивайся. Строй карьеру.</p>
+            <p>© 2026 YourHR</p>
+
+        </div>
+    </footer>
+
+    <script>
+    document.addEventListener("DOMContentLoaded", function () {
+
+        const authGuest = document.getElementById("authGuest");
+        const authUser = document.getElementById("authUser");
+        const authGreeting = document.getElementById("authGreeting");
+        const authAvatar = document.getElementById("authAvatar");
+        const authLogout = document.getElementById("authLogout");
+
+        async function checkAuthorization() {
+            try {
+                const response = await fetch("/auth/me", {
+                    method: "GET",
+                    credentials: "same-origin"
+                });
+
+                if (!response.ok) {
+                    throw new Error("Ошибка проверки авторизации");
+                }
+
+                const data = await response.json();
+
+                if (data.authenticated && data.user) {
+
+                    authGuest.hidden = true;
+                    authUser.hidden = false;
+
+                    const firstName =
+                        (data.user.first_name || "").trim();
+
+                    const displayName = firstName || "Пользователь";
+
+                    authGreeting.textContent = displayName;
+
+                    authAvatar.textContent =
+                        displayName.charAt(0).toUpperCase();
+
+                } else {
+
+                    authGuest.hidden = false;
+                    authUser.hidden = true;
+
+                }
+
+            } catch (error) {
+
+                console.error("Ошибка авторизации:", error);
+
+                authGuest.hidden = false;
+                authUser.hidden = true;
+
+            }
+        }
+
+        authLogout.addEventListener("click", async function () {
+
+            authLogout.disabled = true;
+
+            try {
+
+                const response = await fetch("/auth/logout", {
+                    method: "POST",
+                    credentials: "same-origin"
+                });
+
+                if (!response.ok) {
+                    throw new Error("Не удалось выйти");
+                }
+
+                window.location.href = "/";
+
+            } catch (error) {
+
+                console.error("Ошибка выхода:", error);
+
+                alert("Не удалось выйти из аккаунта. Попробуйте ещё раз.");
+
+                authLogout.disabled = false;
+
+            }
+
+        });
+
+        checkAuthorization();
+
+    });
+    </script>
+
+</body>
+</html>
